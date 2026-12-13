@@ -1,3 +1,4 @@
+import {originalLevel,difficultyBadge} from './difficulty.js';
 import {createWorkspace} from './workspace.js';
 import {apiFetch} from './api.js';
 import {registrationForm} from './registration.js';
@@ -43,7 +44,7 @@ export function drawRecordings(items,remove){
     text.textContent='● Recorded · '+c.owner+(c.ref?' · 乐队':'');
     text.title='速度 '+c.speed+'× · 变调 '+c.shift+' · 合练自动使用';
     row.append(text);
-    if(c.mine){
+    if(c.mine||c.captain){
       const del=document.createElement('button');
       del.title='删除录制';del.setAttribute('aria-label','删除录制');
       del.innerHTML='<i data-lucide="trash-2"></i>';
@@ -64,7 +65,11 @@ export function createCommunity(app) {
   let state=guest(),sheet,saveTimer,refreshId=0;
   const base=s=>app.library.find(x=>x.id===s.id)??{...s,asset:s.id,filename:s.title+'.'+s.ext,source:'社区曲谱'};
   const bandSong=(b,s)=>({...base(s),band:b.id,songId:s.id,id:'band:'+b.id+':'+s.id,team:b.name});
-  const groups=()=>state.bands.map(b=>({name:'乐队 · '+b.name,id:'band:'+b.id,songs:b.songs.map(s=>bandSong(b,s)).filter(s=>s.ext!=='pdf')})).filter(g=>g.songs.length);
+  const groups=()=>state.bands.flatMap(b=>{
+    const songs=b.songs.map(s=>bandSong(b,s)).filter(s=>s.ext!=='pdf');
+    const ordered=(b.setlist||[]).map(id=>songs.find(s=>s.songId===id)).filter(Boolean);
+    return [{name:'乐队 · '+b.name,id:'band:'+b.id,songs},{name:'排练单 · '+b.name,id:'set:'+b.id,songs:ordered}];
+  }).filter(g=>g.songs.length);
   const selected=()=>state.publications.find(x=>x.local===app.collections.shelf()?.id);
   function render(){
     el('hot').hidden=el('online').getAttribute('aria-pressed')!=='true' || !!el('query').value;
@@ -75,7 +80,7 @@ export function createCommunity(app) {
     account.title=state.me?'个人主页 · '+state.me.name:'账号登录';
     account.setAttribute('aria-label',account.title);
     avatar.hidden=!state.me;
-    avatar.textContent=Array.from(state.me?.name||'')[0]?.toUpperCase()||'';
+    avatar.textContent=state.me?.avatar||Array.from(state.me?.name||'')[0]?.toUpperCase()||'';
     account.classList.toggle('signed-in',!!state.me);
     renderWorkspace();
   }
@@ -144,7 +149,9 @@ export function createCommunity(app) {
     rows.append(head);
     for(const s of list.songs){
       const song={...base(s),list:list.id,songId:s.id};
-      rows.append(button(song.title+(s.reviewed?' · 已精校':''),()=>{el('public-box').close();return app.show(song);}));
+      const entry=button(song.title+(s.reviewed?' · 已精校':''),()=>{el('public-box').close();return app.show(song);});
+      entry.append(difficultyBadge(song));
+      rows.append(entry);
     }
   }
   el('hot-more').onclick=()=>openPublic();
@@ -152,7 +159,7 @@ export function createCommunity(app) {
     if(!song) throw Error('缺少曲谱，请重新选择');
     const file=await app.getFile(song);
     if(app.library.some(s=>s.id===song.id))return {id:song.id,sha256:await app.fileKey(file.blob)};
-    const asset=await hubRequest('upload',file.blob,{title:song.title,ext:song.ext});
+    const asset=await hubRequest('upload',file.blob,{title:song.title,ext:song.ext,difficulty:originalLevel(song)});
     return song.ext==='pdf'?{id:asset.id}:asset;
   }
   el('publish-list').onclick=run(async()=>{
@@ -256,5 +263,5 @@ export function createCommunity(app) {
   function restoreClips(){
     if(sheet)standaloneClips(sheet).catch(()=>app.message('未能读取乐队录音'));
   }
-  return {account:()=>state.me?.id,render,refresh,groups,load,mount,reset,displayBar,restoreClips,ref:()=>sheet?.ref};
+  return {nickname:()=>state.me?.name,account:()=>state.me?.id,render,refresh,groups,load,mount,reset,displayBar,restoreClips,ref:()=>sheet?.ref};
 }

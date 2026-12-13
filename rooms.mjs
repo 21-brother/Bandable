@@ -337,6 +337,7 @@ export function createRooms({turn=null,lan=false,inviteHost='',publicOrigin='',c
       const active=room.jam;
       const jam=active?{record:active.record,replay:active.replay,id:active.id,name:active.leader.name,leader:active.leader===member,
         invited:!!member.invited,
+        speed:room.state.speed,shift:room.state.shift,
         loop:member.invited || member===active.leader ? room.state.loop : null,
         advance:active.leader.advance||0,joined:participating(member),listening:member.choice==='listening',
         declined:member.choice==='declined' || member.choice==='left',started:active.started}:null;

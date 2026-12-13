@@ -14,6 +14,7 @@ def client(path,data=None,headers={},expected=200):
 def run(arch):
     version=json.loads(Path('package.json').read_text())['version']
     pkg=Path('dist/fnOS')/f'Riffroom-{version}-fnOS-{arch}.fpk'
+    if not pkg.exists():pkg=pkg.parent/version/pkg.name
     verify(pkg,arch)
     with tempfile.TemporaryDirectory(dir='.') as tmp:
         app=Path(tmp).resolve()
@@ -48,12 +49,18 @@ def run(arch):
                 auth,cookie=client('/hub/login',dict(name='test',password=password))
                 h={'Cookie':cookie.split(';')[0]}
                 if not i:
-                    client('/hub/create',{'name':'My Band'},h)
+                    band=client('/hub/create',{'name':'My Band'},h)[0]['id']
+                    client('/hub/add',{'band':band,'id':'train'},h)
+                    client('/hub/setlist',{'band':band,'previous':[],'songs':['train']},h)
+                    client('/hub/post',{'band':band,'part':'Bass','mode':'线上','body':'test'},h)
                     assert json.loads(client('/healthz'))['ready']
                     client('/index.html',expected=404)
                     client('/app.js',expected=404)
                     client('/hub/home',{},headers={'Origin':'https://other.example.com'},expected=403)
-                assert client('/hub/home',{},h)[0]['bands'][0]['name']=='My Band'
+                home=client('/hub/home',{},h)[0]
+                assert home['teams'] and home['bands'][0]['name']=='My Band'
+                assert home['bands'][0]['setlist']==['train']
+                assert client('/hub/board',{})[0]['items'][0]['part']=='Bass'
             finally:
                 server.terminate()
                 server.wait(timeout=10)

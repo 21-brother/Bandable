@@ -32,7 +32,7 @@ def metadata(d,platform,version):
     write(d/'manifest',f"""appname=riffroom
 version={version}
 display_name=乐队有谱后端 RiffRoom API
-desc=账号、歌单、乐队及排练室 API。独立部署前端后，在设置中填写允许访问的网页地址。
+desc=账号、歌单、组队社区、乐队管理及排练室 API。独立部署前端后，在设置中填写允许访问的网页地址。
 platform={platform}
 source=thirdparty
 maintainer=Riffroom
@@ -75,7 +75,7 @@ disable_authorization_path=false""")
     logo(d)
 def payload(repo,d,arch,cache):
     a=d/'app'
-    for name in ['api.mjs','sidecar.mjs','rooms.mjs','hub.mjs','media.mjs','captcha.mjs']:
+    for name in ['api.mjs','sidecar.mjs','rooms.mjs','hub.mjs','teams.mjs','media.mjs','captcha.mjs']:
         shutil.copyfile(repo/name,a/name)
     shutil.copyfile(HERE/'probe.cjs',a/'probe.cjs')
     archive=cache/f'node-{arch}.tar.xz'
@@ -140,7 +140,7 @@ def verify(out,arch):
         assert not any('sqlite' in n or n.startswith(('work/','test/','/')) or '..' in Path(n).parts for n in f.getnames())
         assert json.load(f.extractfile('ui/config'))['.url']['riffroom.Application']['port']=='18377'
         assert not any(n.startswith(('web/','node_modules/')) for n in f.getnames())
-        for name in ('probe.cjs','api.mjs','sidecar.mjs','rooms.mjs','hub.mjs','media.mjs','captcha.mjs','bin/LICENSE'):
+        for name in ('probe.cjs','api.mjs','sidecar.mjs','rooms.mjs','hub.mjs','teams.mjs','media.mjs','captcha.mjs','bin/LICENSE'):
             assert f.getmember(name).size>0
 if __name__=='__main__':
     parser=argparse.ArgumentParser()

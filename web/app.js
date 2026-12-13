@@ -5,6 +5,7 @@ import {createCommunity,hubRequest} from './hub.js';
 import {coast} from './coast.js';
 import {createCollections} from './collections.js';
 import { defaults, generateTab } from './fingering.js';
+import {difficultyBadge,rateScore} from './difficulty.js';
 import { arrange, grades, role } from './arrangement.js';
 import { chordMap, paintChords, showLegend } from './chords.js';
 import { annotationMap, hideNativeLabels, progression } from './annotations.js';
@@ -94,6 +95,7 @@ function textSpan(text) {
   return span;
 }
 function render() {
+  el('community-open').setAttribute('aria-pressed',!el('community').hidden);
   el('space-open').setAttribute('aria-pressed',!el('space-box').hidden);
   el('account').setAttribute('aria-pressed',!el('profile').hidden);
   el('online').setAttribute('aria-pressed',!el('library-content').hidden && !mine && !grouped);
@@ -129,6 +131,7 @@ function render() {
     const label = textSpan(song.title);
     const by = document.createElement('small');
     by.textContent = song.author || song.filename;
+    by.prepend(difficultyBadge(song));
     label.append(by);
     const tags=collections.tags(song.id);
     if(tags.length) {
@@ -260,9 +263,10 @@ function closeReader() {
 }
 function selectLibrary(local,shelfId) {
   if(!rehearsal.active) closeReader();
+  el('community').hidden=local!=='community';
   el('space-box').hidden=local!=='space';
   el('profile').hidden=local!=='profile';
-  el('library-content').hidden=local==='space'||local==='profile';
+  el('library-content').hidden=['space','profile','community'].includes(local);
   if(shelfId)collections.select(shelfId);
   mine=local===true;
   grouped=local==='playlists';
@@ -506,7 +510,7 @@ function buildParts(score, names) {
       };
       return option;
     }));
-    scale.lastChild.title='复杂档保留原谱';
+    scale.lastChild.title='标准档保留原谱';
     slider.oninput=()=>{
       slider.setAttribute('aria-valuetext',grades[slider.value]);
       slider.style.setProperty('--fill',slider.value*50+'%');
@@ -1038,7 +1042,7 @@ reviewEditor({
 });
 
 function mountScore(score,bytes,config,review,context) {
-  const initial = current.id==='coast' ? 1 : 2;
+  const initial = 2;
   const key = 'levels:'+current.id;
   const stored = config?.levels??readPref(key,[]);
   band={bytes,context,originalExt:current.ext,key,initial,performers:new Map(),monitor:new Set(),mix:score.tracks.map(()=>''),levels:score.tracks.map((_,i)=>grades[stored?.[i]] ? stored[i] : initial)};
@@ -1156,6 +1160,8 @@ async function show(song,fromRoom=false,prepared=null) {
       if(fromRoom)context={sha256:context.sha256,scope:'排练室',editable:false};
       if (!file.instrument) file.instrument=score.tracks[0].name || (score.tracks[0].staves[0].tuning.length===6?'吉他':'器乐');
     }
+    if(score)rateScore(file,score);
+    el('source-rank').replaceChildren(difficultyBadge(file),textSpan('轨道可独立简化'));
     const space=file.band?await community.load(file).catch(()=>null):null;
     if(token!==session)return;
     current=file;
@@ -1232,7 +1238,7 @@ el('query').oninput=render;
 document.addEventListener('keydown',e=>{
   if(e.key!=='/' || e.ctrlKey || e.altKey || e.metaKey || el('library').hidden ||
     document.querySelector('dialog[open]') || e.target.closest('input,select,textarea,[contenteditable]')) return;
-  const field=el('library-content').hidden?el('space-search'):el('query');
+  const field=!el('community').hidden?el('board-query'):el('library-content').hidden?el('space-search'):el('query');
   if(!field.getClientRects().length)return;
   e.preventDefault();
   field.focus();
@@ -1280,13 +1286,15 @@ const community=createCommunity({
     volumes:band.volumes,mix:band.mix,view:api.settings.display.staveProfile,
     loop:el('loop').checked?[+el('loop-from').value,+el('loop-to').value]:null})
 });
+const musicianKey=()=>community.account()?'musician:'+community.account():'musician:guest';
 const rehearsal=createRehearsal({
   get api(){return api;},get current(){return current;},get band(){return band;},
   playlists:collections.groups,teamGroups:community.groups,teamRef:community.ref,restoreClips:community.restoreClips,saveFile,syncMix,applyMix,
   choices:()=>[current,...saved,...library]
     .filter((s,i,all)=>s && s.ext!=='pdf' && all.findIndex(other=>other?.id===s.id)===i),
   show,getFile,prepareFile,closeReader,shiftBy,applyLoop,refreshTools,startFollowing,message,setPerformers,
-  remember:name=>writePref('musician',name),name:readPref('musician','')
+  nickname:()=>readPref(musicianKey(),'')||community.nickname()||'',
+  remember:name=>writePref(musicianKey(),name)
 });
 render();
 onReconnect(community.refresh);

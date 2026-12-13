@@ -1,3 +1,5 @@
+import {createSocial} from './social.js';
+import {difficultyBadge} from './difficulty.js';
 const el=id=>document.getElementById(id);
 const node=(tag,text='',cls='')=>Object.assign(document.createElement(tag),{textContent:text,className:cls});
 const icon=name=>{
@@ -11,7 +13,9 @@ const term=id=>el(id).value.trim().toLowerCase();
 
 export function createWorkspace({app,button,run,open,home,refresh,request,base,bandSong,upload,hide,openPublic}){
   let active='',scope='',tab='local',showInvite=false;
+  let ordered=false;
   const band=()=>home().bands.find(b=>b.id===active)??home().bands[0];
+  const social=createSocial({app,home,band,enterBand,open,button,run,request,refresh});
   const soundprint=document.querySelector('.soundprint');
   for(const height of [6,10,8,15,25,16,34,23,13,19,9,18,27,46,25,60,36,50,21,29,14,11,28,18,40,60,32,73,47,30,43,19,36,22,12,20,8,16]){
     const bar=node('i');
@@ -76,6 +80,7 @@ export function createWorkspace({app,button,run,open,home,refresh,request,base,b
       teams.append(item(b.name,(b.mine?'队长':'成员')+' · '+b.people.length+' 人 · '+b.songs.length+' 首',art,()=>enterBand(b.id)));
     });
     if(!bands.length)teams.append(node('p','加入乐队，与队友共享曲谱和标注，保存自己的练习设置。'));
+    social.drawProfile();
     drawLists();
   }
   function selectTab(value){
@@ -98,6 +103,7 @@ export function createWorkspace({app,button,run,open,home,refresh,request,base,b
 
   function selectBand(id){
     if(active!==id){
+      ordered=false;
       active=id;
       showInvite=false;
       el('space-search').value='';
@@ -117,16 +123,76 @@ export function createWorkspace({app,button,run,open,home,refresh,request,base,b
     toggle.replaceChildren(icon(showInvite?'eye-off':'eye'));
     el('invite-copy').textContent='复制';
   }
+  function setlistActions(b,raw,row,song){
+    const pos=b.setlist.indexOf(raw.id);
+    function control(symbol,label,fn){
+      const btn=button('',async()=>{
+        const songs=[...b.setlist];
+        fn(songs);
+        await request('setlist',{band:b.id,songs,previous:b.setlist});
+        await refresh();
+      });
+      btn.title=label+' · '+song.title;
+      btn.setAttribute('aria-label',btn.title);
+      btn.className='set-action';
+      btn.append(icon(symbol));row.append(btn);
+      return btn;
+    }
+    if(ordered){
+      for(const dir of [-1,1]){
+        const to=pos+dir;
+        control(dir<0?'chevron-up':'chevron-down',dir<0?'上移':'下移',songs=>{
+          [songs[pos],songs[to]]=[songs[to],songs[pos]];
+        }).disabled=to<0||to>=b.setlist.length||!!term('space-search');
+      }
+    }
+    if(pos<0)control('list-plus','加入排练单',songs=>songs.push(raw.id));
+    else control('list-minus','移出排练单，保留原谱',songs=>songs.splice(pos,1)).classList.add('listed');
+  }
+  function switchSongs(value){
+    ordered=value;
+    el('space-search').value='';
+    drawSongs();
+  }
+  el('setlist-tab').onclick=()=>switchSongs(true);
+  el('all-team-songs').onclick=()=>switchSongs(false);
   function drawSongs(){
     const b=band(),rows=el('band-items'),q=term('space-search');
     rows.replaceChildren();
     if(!b)return;
-    b.songs.forEach((raw,i)=>{
+    const hasSet=Array.isArray(b.setlist);
+    if(!hasSet)ordered=false;
+    el('song-tabs').hidden=!hasSet;
+    el('all-team-songs').setAttribute('aria-pressed',!ordered);
+    el('setlist-tab').setAttribute('aria-pressed',ordered);
+    el('setlist-tab').textContent='排练单 · '+(b.setlist?.length||0);
+    el('setlist-tip').hidden=!ordered;
+    el('setlist-tip').textContent=b.mine?'用上下箭头调整曲序，排练时按此顺序选谱。':'队长安排的排练曲序。';
+    const shown=ordered?b.setlist.map(id=>b.songs.find(x=>x.id===id)).filter(Boolean):b.songs;
+    el('band-add').hidden=ordered;
+    el('band-rehearse').disabled=!shown.some(x=>base(x).ext!=='pdf');
+    shown.forEach((raw,i)=>{
       const s=bandSong(b,raw);
       if(!matches(s,q))return;
       const desc=[s.author||s.source,s.ext.toUpperCase(),raw.reviewed?'已精校':''].filter(Boolean).join(' · ');
-      const row=item(s.title,desc,cover(i),()=>app.show(s),'book-open');
-      if(raw.removable){
+      const row=item((ordered?(i+1)+'. ':'')+s.title,desc,cover(i),()=>app.show(s),'book-open');
+      const label=row.querySelector('.entry-label');
+      label.lastChild.prepend(difficultyBadge(s));
+      if(home().teams){
+        const level=node('select','','practice-state');
+        level.setAttribute('aria-label',s.title+' 我的练习进度');
+        level.replaceChildren(...['未练习','练习中','已掌握'].map((v,i)=>new Option(v,i,false,i===raw.progress)));
+        level.title='队内已有 '+raw.mastered+' 人掌握';
+        level.onchange=run(async()=>{
+          level.disabled=true;
+          try{await request('practice',{band:b.id,id:raw.id,level:Number(level.value)});await refresh();}
+          finally{level.disabled=false;level.value=String(raw.progress);}
+        });
+        label.lastChild.append(' · '+raw.mastered+'/'+b.people.length+' 人掌握');
+        row.append(level);
+      }
+      if(hasSet&&b.mine)setlistActions(b,raw,row,s);
+      if(!ordered&&raw.removable){
         const remove=button('',async()=>{
           if(!confirm('从乐队移除《'+s.title+'》及其队内标注、录音和练习设置？'))return;
           await request('remove',{band:b.id,id:raw.id});await refresh();
@@ -138,9 +204,10 @@ export function createWorkspace({app,button,run,open,home,refresh,request,base,b
       }
       rows.append(row);
     });
-    el('band-count').textContent=q?rows.childElementCount+' / '+b.songs.length:b.songs.length;
-    el('space-search').parentElement.hidden=!b.songs.length;
-    if(!b.songs.length)empty(rows,'music','添加第一份乐队曲谱','队友可以在谱上标注，也可以一起进入排练室。','选择曲谱',pick);
+    el('band-count').textContent=q?rows.childElementCount+' / '+shown.length:shown.length;
+    el('space-search').parentElement.hidden=!shown.length;
+    if(ordered&&!shown.length)empty(rows,'list-music','排练单还是空的',b.mine?'在全部曲谱中点击每首歌旁的列表加号。':'请队长添加本次排练曲目。','查看全部曲谱',()=>switchSongs(false));
+    else if(!b.songs.length)empty(rows,'music','添加第一份乐队曲谱','队友可以在谱上标注，也可以一起进入排练室。','选择曲谱',pick);
     else if(!rows.childElementCount)empty(rows,'search','没有匹配的曲谱','试试其他曲名、作者或格式。','清空搜索',()=>{el('space-search').value='';drawSongs();});
     lucide.createIcons();
   }
@@ -163,12 +230,13 @@ export function createWorkspace({app,button,run,open,home,refresh,request,base,b
     const people=el('people');
     people.replaceChildren();
     el('people-count').textContent=b?.people.length??0;
-    b?.people.forEach((name,i)=>{
+    if(!home().teams)b?.people.forEach((name,i)=>{
       const entry=node('div','','person');
       entry.append(node('span',initial(name),'badge shade'+i%4),node('strong',name));
       if(name===me.name)entry.append(node('small',b.mine?'我 · 队长':'我'));
       people.append(entry);
     });
+    social.drawSpace(b);
     invite();
     drawSongs();
   }
@@ -231,11 +299,12 @@ export function createWorkspace({app,button,run,open,home,refresh,request,base,b
   }
   el('picker-search').oninput=drawPicker;
   el('band-add').onclick=pick;
-  el('band-rehearse').onclick=()=>app.openRoom('band:'+active);
+  el('band-rehearse').onclick=()=>app.openRoom((ordered?'set:':'band:')+active);
 
   return function render(){
     const {me}=home();
     if(scope!==(me?.id||'')){
+      social.reset();
       scope=me?.id||'';
       selectBand('');
       tab='local';
@@ -245,6 +314,7 @@ export function createWorkspace({app,button,run,open,home,refresh,request,base,b
       el('band-invite').querySelector('code').textContent='';
       if(!me&&!el('profile').hidden)return app.selectLibrary(false);
     }
+    social.board();
     if(!el('profile').hidden&&me)drawProfile();
     if(!el('space-box').hidden)drawSpace();
   };

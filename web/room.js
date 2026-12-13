@@ -1,3 +1,4 @@
+import {rehearsalStatus,rehearsalPlan} from './jam-status.js';
 import {apiFetch,lanEntry} from './api.js';
 import {createRecorder} from './recorder.js';
 import {updateClock,drums,setupTiming} from './timing.js';
@@ -51,7 +52,20 @@ export function createRehearsal(app) {
   const controls=['stop','play','speed','seek','practice-options','practice-tools','repeat-section','whole-song','edit-sections','review-open','section-strip','key-points','chord-legend'];
   const linked=s=>!!(s?.jam?.joined && s.jam.started);
   const picker=el('jam-picker');
-  const selectionText=loop=>loop?'第 '+loop[0]+'–'+loop[1]+' 小节 · 循环':'整首歌';
+  function trackHint(){
+    const field=el('accept-track');
+    const taken=rehearsalStatus(session.members).tracks;
+    for(const option of field.options){
+      if(option.value==='')continue;
+      const names=taken.get(+option.value);
+      const label=(+option.value+1)+' · '+trackName(+option.value)+(names?' · '+names.join('、'):'');
+      if(option.textContent!==label)option.textContent=label;
+    }
+    const same=field.value!==''&&taken.get(+field.value);
+    const hint=el('track-hint');
+    hint.classList.toggle('conflict',!!same);
+    hint.textContent=same?same.join('、')+' 也在演奏这轨。可以同奏，或换一条空轨。':'已选轨道旁会显示演奏者姓名。';
+  }
   const pickerList=el('picker-members');
   const trackName=index=>el('track').options[index]?.textContent || '轨道 '+(index+1);
   function currentTrack() {
@@ -67,7 +81,7 @@ export function createRehearsal(app) {
         select.prepend(new Option('请选择演奏轨道',''));
         select.value='';
       }
-      select.onchange=()=>{el('jam-accept').disabled=!select.value;};
+      select.onchange=()=>{el('jam-accept').disabled=!select.value;trackHint();};
       select.onchange();
     }
   }
@@ -75,7 +89,7 @@ export function createRehearsal(app) {
     if(!picker.open) return;
     if(s.jam || s.loading || s.publishing || !s.revision) {picker.close();return;}
     const others=s.members.filter(m=>!m.self);
-    const signature=JSON.stringify(others.map(m=>[m.uid,m.stale,m.part,m.host]));
+    const signature=JSON.stringify(others.map(m=>[m.uid,m.stale,m.part,m.host,m.loaded,m.mic]));
     if(signature!==s.pickerKey) {
       const checked=new Set([...pickerList.querySelectorAll(':checked')].map(n=>n.value));
       s.pickerKey=signature;
@@ -87,7 +101,7 @@ export function createRehearsal(app) {
         check.checked=!m.stale && checked.has(m.uid);
         const name=document.createElement('b'),part=document.createElement('small');
         name.textContent=m.name+(m.host?' · 房主':'');
-        part.textContent=m.stale?'重连中':m.part||'加载中';
+        part.textContent=m.stale?'重连中':!m.loaded?'加载中':(m.part||'选择声部中')+(m.mic?' · 开麦':'');
         label.append(check,name,part);
         return label;
       }));
@@ -98,7 +112,8 @@ export function createRehearsal(app) {
     el('picker-all').hidden=!available;
     el('picker-all').textContent=selected===available?'取消全选':'全选';
     el('picker-send').disabled=!!(s.offline || !selected || s.command || s.pending);
-    el('picker-song').textContent=s.song.title+' · '+selectionText(sample(app).loop);
+    el('picker-repeat').hidden=!others.some(m=>!m.stale&&s.targets?.includes(m.uid));
+    el('picker-song').textContent=rehearsalPlan(s.song.title,sample(app));
     el('picker-role').textContent=(currentTrack()+1)+' · '+trackName(currentTrack());
   }
   function openInvite() {
@@ -119,6 +134,10 @@ export function createRehearsal(app) {
     const choices=[...pickerList.querySelectorAll(':enabled')];
     const all=choices.some(n=>!n.checked);
     for(const choice of choices) choice.checked=all;
+    updatePicker(session);
+  };
+  el('picker-repeat').onclick=()=>{
+    for(const input of pickerList.querySelectorAll(':enabled'))input.checked=session.targets.includes(input.value);
     updatePicker(session);
   };
   pickerList.onchange=()=>updatePicker(session);
@@ -166,7 +185,7 @@ export function createRehearsal(app) {
     form.hidden=!!session;
     lobby.hidden=!session;
     if(!session) {
-      el('room-name').value=app.name;
+      el('room-name').value=app.nickname().slice(0,20);
       const code=codeFromHash();
       el('room-code').value=code||'';
       tab(!!code);
@@ -252,8 +271,16 @@ export function createRehearsal(app) {
   });
   function drawResponses(s) {
     const panel=el('jam-responses');
+    const warning=el('jam-warning');
+    warning.hidden=true;
     panel.hidden=!s.jam?.leader;
     if(panel.hidden) {s.responses=null;return;}
+    const {doubles,pending,away}=rehearsalStatus(s.members);
+    panel.querySelector('strong').textContent=!s.jam.started&&pending?'待回应 '+pending+' 人':'邀请回应';
+    const notes=doubles.map(([track,names])=>trackName(track)+' 同轨 · '+names.join('、'));
+    if(away)notes.push(away+' 人正在重连');
+    warning.textContent=notes.join('　');
+    warning.hidden=!notes.length;
     const rows=s.members.filter(m=>m.invited).map(m=>[
       m.name,m.stale?'重连中':m.left?'已退出':m.declined?'已拒绝':m.listening?'旁听':
         m.joined?'已加入 · '+(m.track+1)+' '+trackName(m.track):s.jam.started?'未回应':'待回应',
@@ -393,7 +420,7 @@ export function createRehearsal(app) {
     const old=s.jam;
     const wasLinked=linked(s);
     s.jam=jam;
-    if(!jam?.leader) el('jam-responses').hidden=true;
+    if(!jam?.leader)el('jam-responses').hidden=el('jam-warning').hidden=true;
     if(!jam?.listening) audio.setListening(false);
     syncAccompaniment(s);
     if(wasLinked && (old.id!==jam?.id || !linked(s))) {
@@ -414,7 +441,7 @@ export function createRehearsal(app) {
       prepareRole(el('accept-track'));
       invite.showModal();
     }
-    if(invite.open) el('jam-song').textContent=s.song.title+' · '+selectionText(jam.loop);
+    if(invite.open){el('jam-song').textContent=rehearsalPlan(s.song.title,jam);trackHint();}
     if(old?.id===jam?.id && old?.joined===jam?.joined && wasLinked===linked(s)) return;
     s.loop=undefined;
     const joined=linked(s),following=joined && !jam.leader;
@@ -610,11 +637,19 @@ export function createRehearsal(app) {
     if(!jam) openInvite();
     else if(jam.leader) {
       if(jam.started) toggle();
-      else issue('start');
+      else {
+        const {pending,away,doubles,players,listeners}=rehearsalStatus(session.members);
+        const alerts=[];
+        if(pending)alerts.push(pending+' 人尚未回应');
+        if(away)alerts.push(away+' 人正在重连');
+        if(players+listeners<2)alerts.push('目前只有你加入');
+        if(doubles.length&&jam.record)alerts.push('多人选择同轨，每轨只能保留一份录音');
+        if(!alerts.length||confirm(alerts.join('，')+'。仍要开始合练吗？'))issue('start');
+      }
     } else if(jam.joined) issue('quit');
     else {
       prepareRole(el('accept-track'));
-      el('jam-song').textContent=session.song.title+' · '+selectionText(jam.loop);
+      el('jam-song').textContent=rehearsalPlan(session.song.title,jam);
       el('jam-invite').showModal();
     }
   };
@@ -822,7 +857,6 @@ export function createRehearsal(app) {
     try {
       await info();
       room=host?await request('create',null,{name,relay:el('room-route').value==='relay'}):await request('join',{id,key:''},{name});
-      app.name=name;
       app.remember(name);
       enter(room,host);
     } catch(e) {

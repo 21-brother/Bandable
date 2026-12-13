@@ -1,4 +1,4 @@
-export const grades = ['简单','标准','复杂'];
+export const grades = ['极简','简化','标准'];
 export function role(track) {
   const program = track.playbackInfo.program;
   if (track.isPercussion) return '鼓';

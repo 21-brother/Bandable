@@ -1,3 +1,4 @@
+import {createTeams} from './teams.mjs';
 import {maxExtra,validateExtra,validHash} from './sidecar.mjs';
 import {DatabaseSync} from 'node:sqlite';
 import {randomBytes,createHash,scrypt,timingSafeEqual} from 'node:crypto';
@@ -60,8 +61,10 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
     db.exec('BEGIN IMMEDIATE');
     try { fn();db.exec('COMMIT'); } catch(e) {db.exec('ROLLBACK');throw e;}
   };
+  const teams=createTeams({db,one,all,run,transaction,fail,check,label,key,cleanup,media});
+  let nextPurge=0;
   function song(id,scope) {
-    const meta=originals.has(id)?{id}:one('SELECT id,title,ext FROM score_assets WHERE id=?',id);
+    const meta=originals.has(id)?{id}:one('SELECT id,title,ext,level AS difficulty FROM score_assets LEFT JOIN ratings ON asset=id WHERE id=?',id);
     if(!meta)return null;
     return {...meta,reviewed:!!one('SELECT 1 FROM extra_links WHERE scope=? AND song=?',scope,id)};
   }
@@ -102,6 +105,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
       const raw=await read(req,action==='upload'?12*1024*1024:action==='stem'?16*1024*1024:action==='extra-save'?maxExtra+2048:32768);
       const data=action==='upload'|| action==='stem'?JSON.parse(decodeURIComponent(req.headers['x-score']||'{}')):JSON.parse(raw.toString()||'{}');
       const now=Date.now();
+      if(now>=nextPurge){teams.purge(now);nextPurge=now+3600000;}
       const token=hash(/(?:^|;\s*)riff_session=([a-f0-9]+)/.exec(req.headers.cookie??'')?.[1]??'');
       const me=one('SELECT id,name FROM users JOIN sessions ON uid=id WHERE token=? AND until>?',token,now);
       const uid=me?.id??'';
@@ -134,6 +138,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
         return json({ok:true});
       }
       if(action==='logout'){run('DELETE FROM sessions WHERE token=?',token);cookie('',0);return json({ok:true});}
+      if(action==='board')return json(teams.board(uid,data));
       if(action==='home'){
         const lists=all(`SELECT l.id,l.name,u.name AS author,l.owner=? AS mine,
           CASE WHEN l.owner=? THEN l.local END AS local,
@@ -148,7 +153,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
           if(b.mine) b.invite=one('SELECT invite FROM bands WHERE id=?',b.id).invite;
         }
         const publications=all('SELECT local,id,name FROM lists WHERE owner=?',uid);
-        return json({me:me??null,bands,lists,publications});
+        return json({me:me??null,bands,lists,publications,...teams.details(me,bands),teams:true});
       }
       const {band,id}=data;
       if(action==='file'){
@@ -200,6 +205,25 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
         return json({editable,extra:found?JSON.parse(found.body):null});
       }
       if(!uid) fail(401,'请先登录');
+      const result=teams.act(action,uid,data,now);
+      if(result)return json(result);
+      if(action==='password'){
+        check(typeof data.current==='string'&&data.current.length<=128&&typeof data.next==='string'&&data.next.length>=8&&data.next.length<=128&&data.current!==data.next,'新密码需为不同的 8–128 个字符');
+        const counter=attempts.get(uid)??{count:0,until:now+60000};
+        if(counter.until<now){counter.count=0;counter.until=now+60000;}
+        attempts.set(uid,counter);
+        if(++counter.count>5)fail(429,'请稍后重试');
+        const u=one('SELECT * FROM users WHERE id=?',uid);
+        const opts={N:32768,r:8,p:3,maxmem:64*1024*1024};
+        if(!timingSafeEqual(await derive(data.current,u.salt,64,opts),u.digest))fail(403,'当前密码不正确');
+        const salt=key(),digest=await derive(data.next,salt,64,opts);
+        transaction(()=>{
+          check(one('SELECT 1 FROM sessions WHERE token=? AND uid=?',token,uid)&&
+            run('UPDATE users SET salt=?,digest=? WHERE id=? AND salt=?',salt,digest,uid,u.salt).changes,'账号已变化，请重新登录');
+          run('DELETE FROM sessions WHERE uid=? AND token<>?',uid,token);
+        });
+        return json({ok:true});
+      }
       if(action==='upload'){
         const meta=data;
         check(raw.length && ['gp','gp3','gp4','gp5','gpx','mxl','xml','musicxml','pdf'].includes(meta.ext),'曲谱格式无效');
@@ -214,6 +238,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
             run('INSERT OR IGNORE INTO score_bytes VALUES(?,?,?)',sha,raw.length,ext);
             run('INSERT INTO score_assets VALUES(?,?,?,?,?,?)',fileId,uid,title,meta.ext,sha,now+3600000);
           }
+          if(meta.ext!=='pdf'&&[1,2,3,4,5].includes(meta.difficulty))run('INSERT OR IGNORE INTO ratings VALUES(?,?)',fileId,meta.difficulty);
         });
         return json({id:fileId,sha256:sha});
       }
@@ -253,6 +278,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
         const b=one('SELECT id FROM bands WHERE invite=?',label(data.invite).toLowerCase());
         if(!b) fail(404,'邀请码无效');
         run('INSERT OR IGNORE INTO members VALUES(?,?)',b.id,uid);
+        run("UPDATE requests SET status='accepted' WHERE uid=? AND post IN (SELECT id FROM openings WHERE band=?)",uid,b.id);
         return json({id:b.id});
       } else {
         if(typeof band!=='string'||!one('SELECT 1 FROM members WHERE band=? AND uid=?',band,uid)) fail(403,'仅乐队成员可访问');
@@ -271,7 +297,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
           if(action==='remove'){
             if(score.added!==uid && !one('SELECT 1 FROM bands WHERE id=? AND owner=?',band,uid)) fail(403,'仅添加者或队长可移除');
             transaction(()=>{
-              for(const table of ['notes','configs','scores','stems'])run('DELETE FROM '+table+' WHERE band=? AND song=?',band,id);
+              for(const table of ['notes','configs','scores','stems','practice'])run('DELETE FROM '+table+' WHERE band=? AND song=?',band,id);
               run('DELETE FROM extra_links WHERE scope=? AND song=?','band:'+band,id);
             });
             cleanup(score.added);
@@ -288,14 +314,14 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
               run('INSERT INTO stems VALUES(?,?,?,?,?,?,?,?,?,?,?)',band,id,track,uid,key(),at,speed,shift,item.sha,item.size,item.extension);
             });
           } else if(action==='stems'){
-            return json(all('SELECT s.id,track,at,speed,shift,u.name AS owner,s.owner=? AS mine FROM stems s JOIN users u ON s.owner=u.id WHERE band=? AND song=?',uid,band,id));
+            return json(all('SELECT s.id,track,at,speed,shift,u.name AS owner,s.owner=? AS mine, EXISTS(SELECT 1 FROM bands WHERE id=s.band AND owner=?) AS captain FROM stems s JOIN users u ON s.owner=u.id WHERE band=? AND song=?',uid,uid,band,id));
           } else if(action==='stem-audio'){
             const clip=one('SELECT sha,size,extension FROM stems WHERE id=? AND band=? AND song=?',data.clip,band,id);
             if(!clip)fail(404,'乐队录音已删除');
             const audio=media.read('recordings',clip);
             res.writeHead(200,{'Content-Type':'application/octet-stream'});return res.end(audio);
           } else if(action==='stem-delete'){
-            if(!run('DELETE FROM stems WHERE id=? AND band=? AND song=? AND owner=?',data.clip,band,id,uid).changes)fail(403,'只能删除自己的录音');
+            if(!run('DELETE FROM stems WHERE id=? AND band=? AND song=? AND (owner=? OR EXISTS(SELECT 1 FROM bands WHERE id=? AND owner=?))',data.clip,band,id,uid,band,uid).changes)fail(403,'仅队长或本人可删除录音');
           } else if(action==='note'){
             check(Number.isInteger(data.bar) && data.bar>=1 && data.bar<=100000,'请填写有效小节');
             run('INSERT INTO notes VALUES(?,?,?,?,?,?)',key(),band,id,uid,data.bar,label(data.body,300));
