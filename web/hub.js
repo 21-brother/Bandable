@@ -1,4 +1,5 @@
 import {apiFetch} from './api.js';
+import {registrationForm} from './registration.js';
 const el=id=>document.getElementById(id);
 const node=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text});
 export async function hubRequest(action,data={},meta) {
@@ -99,8 +100,17 @@ export function createCommunity(app) {
   }
   const login=()=>{if(state.me)return true;open('account-box');return false;};
   el('account').onclick=()=>open('account-box');
-  el('account-form').onsubmit=run(async e=>{
-    await hubRequest(e.submitter?.value||'login',{name:el('account-name').value,password:el('account-password').value});
+  const signup=registrationForm(hubRequest);
+  el('account-form').onsubmit=run(async()=>{
+    const registering=signup.active();
+    const details={name:el('account-name').value,password:el('account-password').value};
+    try{
+      if(registering)Object.assign(details,signup.answers());
+      await hubRequest(registering?'register':'login',details);
+    }catch(err){
+      if(registering&&signup.active())signup.reload();
+      throw err;
+    }
     el('account-password').value='';
     await refresh();el('account-box').close();
     app.message('已登录 · '+state.me.name);

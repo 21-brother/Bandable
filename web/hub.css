@@ -120,3 +120,10 @@ body:has(#reader:not([hidden])) #account{display:none}
  #review-open,#edit-sections,#whole-song,#repeat-section{padding-inline:5px}
  #whole-song{margin-left:auto}
 }
+#signup-check{padding:12px;border-radius:12px;background:var(--wash,#f4f6fc);margin:12px 0}
+.captcha-line,.captcha-help{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.captcha-line img{width:min(56%,166px);height:auto;border-radius:8px}
+#account-form #captcha-code{min-width:0;flex:1;text-align:center;padding-inline:4px;font-variant-numeric:tabular-nums}
+.captcha-help{font-size:.81rem;margin-top:6px;line-height:1.5}
+#captcha-retry{flex:none;color:var(--deep,#3344bd);text-decoration:underline;font-size:inherit}
+#captcha-widget{max-width:100%;overflow:auto}

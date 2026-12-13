@@ -33,6 +33,17 @@ start)
     cd "$app"
     [ -x "$node" ] || { echo 'Missing executable runtime' >&2; exit 1; }
     export RIFFROOM_DB="$state/riffroom.sqlite" RIFFROOM_PORT=18377
+    location=private
+    folder=''
+    if [ -f "$state/media-location" ]; then
+        { IFS= read -r location; IFS= read -r folder; } < "$state/media-location"
+    elif [ -n "${wizard_location:-}" ] && [ "$wizard_location" != keep ]; then
+        location=$wizard_location
+        folder=${wizard_folder:-}
+    fi
+    export RIFFROOM_LOCATION="$location" RIFFROOM_FOLDER="$folder"
+    export RIFFROOM_TURNSTILE_SITE="${wizard_ts_site:-}"
+    export RIFFROOM_TURNSTILE_SECRET="${wizard_ts_secret:-}"
     export RIFFROOM_ORIGIN="${wizard_frontend:-}"
     export RIFFROOM_TURN_URL="${wizard_turn_url:-}"
     export RIFFROOM_TURN_SECRET="${wizard_turn_secret:-}"
@@ -43,7 +54,7 @@ start)
     pid=$!
     echo "$pid" > "$pidfile"
     # Confirm both the app process and its HTTP listener before reporting success.
-    if "$node" "$app/probe.cjs" 9>&- && running; then exit 0; fi
+    if "$node" "$app/probe.cjs" "$pid" 9>&- && running; then exit 0; fi
     stop
     echo "Riffroom start failed. Check $log" >&2
     exit 1 ;;

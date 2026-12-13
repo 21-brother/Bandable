@@ -1,0 +1,84 @@
+const el=id=>document.getElementById(id);
+let scriptReady;
+function turnstile(){
+  if(window.turnstile)return Promise.resolve(window.turnstile);
+  return scriptReady??=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    const timeout=setTimeout(()=>script.onerror(),12000);
+    script.onload=()=>{clearTimeout(timeout);resolve(window.turnstile);};
+    script.onerror=()=>{
+      clearTimeout(timeout);script.remove();scriptReady=null;
+      reject(Error('验证组件加载失败，请重试'));
+    };
+    document.head.append(script);
+  });
+}
+
+export function registrationForm(request){
+  let epoch=0,challenge,widget,token='';
+  const box=el('account-box'),check=el('signup-check'),submit=el('signup-submit');
+  const input=el('captcha-code'),status=el('captcha-message'),retry=el('captcha-retry');
+  function clear(){
+    epoch++;submit.disabled=true;challenge=null;token='';
+    if(widget!==undefined)window.turnstile.remove(widget);
+    widget=undefined;
+    el('captcha-local').hidden=true;
+    input.value='';input.disabled=true;input.required=false;
+    el('captcha-image').removeAttribute('src');
+  }
+  async function reload(){
+    clear();
+    const current=epoch;
+    status.textContent='正在获取验证码…';
+    retry.hidden=true;
+    try{
+      const info=await request('captcha');
+      if(current!==epoch)return;
+      challenge=info;
+      if(info.type==='image'){
+        el('captcha-image').src=info.image;
+        el('captcha-local').hidden=false;
+        input.disabled=false;input.required=true;
+        status.textContent='3 分钟内有效，限用一次';
+        retry.textContent='换一张';retry.hidden=false;submit.disabled=false;
+        if(el('account-name').value&&el('account-password').value)input.focus();
+      }else if(info.type==='turnstile'){
+        const service=await turnstile();
+        if(current!==epoch)return;
+        const set=(msg,value='')=>{
+          if(current!==epoch)return;
+          token=value;submit.disabled=!value;status.textContent=msg;
+        };
+        retry.textContent='重新验证';retry.hidden=false;
+        set('请完成人机验证');
+        widget=service.render(el('captcha-widget'),{
+          sitekey:info.siteKey,action:'register',size:'flexible',
+          callback:value=>set('验证通过',value),
+          'expired-callback':()=>set('验证已过期，请重试'),
+          'error-callback':()=>set('验证失败，请重试')
+        });
+      }else throw Error('请升级飞牛后端后再注册');
+    }catch(e){
+      if(current!==epoch)return;
+      status.textContent=/操作不存在|接口不存在|请先登录/.test(e.message)?'请升级飞牛后端至 0.6.0 或更新版本后再注册':e.message;
+      retry.textContent='重试';retry.hidden=false;
+    }
+  }
+  function mode(signup){
+    clear();box.querySelector('.hub-error')?.remove();
+    el('account-title').textContent=signup?'注册弦集账号':'弦集账号';
+    el('login').hidden=el('login').disabled=el('register').hidden=signup;
+    el('back-login').hidden=submit.hidden=check.hidden=!signup;
+    el('account-password').autocomplete=signup?'new-password':'current-password';
+    if(signup)reload();
+  }
+  el('register').onclick=()=>mode(true);
+  el('back-login').onclick=()=>mode(false);
+  retry.onclick=reload;
+  box.addEventListener('close',()=>{mode(false);el('account-password').value='';});
+  return {active:()=>!check.hidden,reload,answers(){
+    if(!challenge||submit.disabled)throw Error('请先完成注册验证');
+    return challenge.type==='image'?{captchaId:challenge.id,captchaCode:input.value}:{turnstileToken:token};
+  }};
+}

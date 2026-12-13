@@ -7,6 +7,8 @@ dist/
 .wrangler/
 __pycache__/
 *.sqlite*
+storage/
+*.bak
 *.db
 *.log
 *.pfx

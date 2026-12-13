@@ -1,4 +1,4 @@
-import io,tarfile,os,tempfile,subprocess,hashlib,json,http.client,time,shutil
+import io,tarfile,os,tempfile,subprocess,hashlib,json,http.client,time,shutil,sqlite3
 from pathlib import Path
 from build import verify,ARCH
 def client(path,data=None,headers={},expected=200):
@@ -22,6 +22,14 @@ def run(arch):
         expected={k:hashlib.sha256(k.read_bytes()).hexdigest() for k in app.rglob('*') if k.is_file() and k.name!='node'}
         db=app/'data/test.sqlite'
         for i in (-1,0,1):
+            password='Test'+os.path.basename(tmp)
+            if i==0:
+                # Seed a private fixture to check login without weakening the production CAPTCHA.
+                digest=hashlib.scrypt(password.encode(),salt=b'fixture',n=32768,r=8,p=3,maxmem=64*1024*1024,dklen=64)
+                fixture=sqlite3.connect(db)
+                fixture.execute("INSERT INTO users VALUES('1','test','fixture',?)",(digest,))
+                fixture.commit()
+                fixture.close()
             env={**os.environ,'RIFFROOM_DB':str(db),'RIFFROOM_PORT':'18377','RIFFROOM_ORIGIN':'https://music.example.com'}
             if i<0:env.update(RIFFROOM_ORIGIN='')
             server=subprocess.Popen(['node','api.mjs'],cwd=app,env=env,stdout=subprocess.DEVNULL)
@@ -35,7 +43,9 @@ def run(arch):
                     continue
                 assert client('/rooms/info',{})[0]['publicOrigin']=='https://music.example.com'
                 assert client('/rooms/create',{'name':'试用'})[0]['id']
-                auth,cookie=client('/hub/'+('login' if i else 'register'),dict(name='test',password='Test'+os.path.basename(tmp)))
+                assert client('/hub/captcha',{})[0]['image'].startswith('data:image/png;base64,')
+                client('/hub/register',dict(name='reject',password=password),expected=400)
+                auth,cookie=client('/hub/login',dict(name='test',password=password))
                 h={'Cookie':cookie.split(';')[0]}
                 if not i:
                     client('/hub/create',{'name':'My Band'},h)

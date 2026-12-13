@@ -418,7 +418,17 @@
    <label>昵称<input id="account-name" autocomplete="username" required maxlength="24"></label>
    <label>密码<input id="account-password" type="password" required autocomplete="current-password" minlength="8" maxlength="128" placeholder="至少 8 个字符"></label>
    <p>账号用于发布歌单和加入乐队。访客可以看谱和排练。</p>
-   <div class="room-actions"><button id="login" class="primary" value="login">登录</button><button id="register" value="register">注册并登录</button></div>
+   <div id="signup-check" hidden>
+     <div id="captcha-widget"></div>
+     <div id="captcha-local" hidden>
+       <label for="captcha-code">注册验证码</label>
+       <div class="captcha-line"><img id="captcha-image" alt="五位数字验证码" width="166" height="54">
+       <input id="captcha-code" inputmode="numeric" autocomplete="off" placeholder="5 位数字" maxlength="5" pattern="[0-9]{5}" disabled></div>
+     </div>
+     <div class="captcha-help"><span id="captcha-message" role="status"></span><button type="button" id="captcha-retry">换一张</button></div>
+   </div>
+   <div class="room-actions"><button id="login" class="primary" value="login">登录</button><button id="register" type="button">注册新账号</button>
+     <button id="back-login" type="button" hidden>返回登录</button><button id="signup-submit" class="primary" value="register" hidden disabled>注册并登录</button></div>
  </form>
  <div id="profile" hidden><h3 id="profile-name"></h3><p>我的公开歌单</p><div id="my-public"></div><button id="logout">退出登录</button></div>
 </dialog>

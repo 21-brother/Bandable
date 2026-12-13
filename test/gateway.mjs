@@ -6,7 +6,8 @@ import worker from '../worker/index.mjs';
 
 
 const site='https://practice.example.org';
-const server=createBackend({env:{RIFFROOM_ORIGIN:site,RIFFROOM_DB:':memory:'}});
+import {createCaptcha} from '../captcha.mjs';
+const server=createBackend({env:{RIFFROOM_ORIGIN:site,RIFFROOM_DB:':memory:'},captcha:createCaptcha({},{generate:()=> '00829'})});
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const origin='http://127.0.0.1:'+server.address().port;
@@ -46,7 +47,16 @@ try{
   assert.equal((await post('hub/home',{},{origin:'https://wrong.example.org'})).status,403);
   assert.equal((await post('hub/home',{},{'x-riffroom':''})).status,403);
   assert.equal((await post('hub/home?target=https://another.example')).status,404);
-  const result=await post('hub/register',{name:'test',password:randomBytes(12).toString('hex')});
+  const credentials={name:'test',password:randomBytes(12).toString('hex')};
+  assert.equal((await post('hub/register',credentials)).status,400);
+  const image=await (await post('hub/captcha')).json();
+  assert.match(image.image,/^data:image\/png;base64,/);
+  const trySignup=(id,answer)=>post('hub/register',{...credentials,captchaId:id,captchaCode:answer});
+  assert.equal((await trySignup(image.id,'99999')).status,400);
+  assert.equal((await trySignup(image.id,'00829')).status,400);
+  const fresh=await (await post('hub/captcha')).json();
+  const result=await trySignup(fresh.id,'00829');
+  assert.equal((await trySignup(fresh.id,'00829')).status,400);
   assert.equal(result.status,200);
   const cookie=result.headers.get('set-cookie');
   for(const field of ['Path=/api/v1/hub/','HttpOnly','SameSite=Strict','Secure'])assert(cookie.includes(field));

@@ -5,7 +5,7 @@ import {createRooms} from './rooms.mjs';
 import {createHub} from './hub.mjs';
 
 const privateIP=ip=>/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
-export function createBackend({env=process.env,local=false,inviteHost='',lan=false}={}){
+export function createBackend({env=process.env,local=false,inviteHost='',lan=false,captcha}={}){
   const origin=(env.RIFFROOM_ORIGIN||'').replace(/\/$/,'');
   if(origin && (!/^https:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/i.test(origin)||new URL(origin).origin!==origin))
     throw Error('RIFFROOM_ORIGIN 应为规范 HTTPS 前端源，不含路径和末尾斜杠');
@@ -13,16 +13,16 @@ export function createBackend({env=process.env,local=false,inviteHost='',lan=fal
     {urls:env.RIFFROOM_TURN_URL.split(',').map(s=>s.trim()),secret:env.RIFFROOM_TURN_SECRET}:null;
   if(turn && !turn.urls.every(s=>/^turns?:[^@\s]+$/.test(s)))throw Error('请检查中继地址');
   const rooms=createRooms({turn,publicOrigin:origin,inviteHost,lan});
-  const hub=createHub(env.RIFFROOM_DB||fileURLToPath(new URL('./work/riffroom.sqlite',import.meta.url)),origin);
+  const hub=createHub(env.RIFFROOM_DB||fileURLToPath(new URL('./work/riffroom.sqlite',import.meta.url)),origin,env,captcha);
   const ready=local || !!origin;
-  return createServer({requestTimeout:60000},(req,res)=>{
+  const server=createServer({requestTimeout:60000},(req,res)=>{
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Cross-Origin-Resource-Policy','same-origin');
     res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
     const json=(status,obj)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(obj));};
     if(!privateIP(req.socket.remoteAddress))return json(403,{error:'仅支持私网接入'});
-    if(req.method==='GET' && req.url==='/healthz')return json(200,{service:'riffroom-api',version:1,release:'0.5.0',ready});
+    if(req.method==='GET' && req.url==='/healthz')return json(200,{service:'riffroom-api',version:1,release:'0.6.0',ready});
     if(req.method==='GET' && req.url==='/'){
       if(!privateIP(req.headers.host?.split(':')[0]||'')||req.headers['x-forwarded-for']||req.headers.forwarded)
         return json(404,{error:'接口不存在'});
@@ -31,7 +31,7 @@ export function createBackend({env=process.env,local=false,inviteHost='',lan=fal
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
       res.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>弦集后端</title>
         <style>body{margin:0;background:#f4f6fc;color:#182242;font:16px/1.7 system-ui,sans-serif}main{background:white;max-width:32rem;margin:10vh auto;padding:clamp(20px,6vw,48px);border-radius:24px;box-shadow:0 6px 32px #23345a0c}h1{font-size:24px;margin:8px 0 24px}b{color:#08765b}small{color:#596581}code{display:block;background:#eef1ff;color:#3544bd;padding:14px;border-radius:10px;user-select:all}a{color:#3544bd}p{font-size:15px}</style>
-        <main><small>弦集　/　Riffroom API　0.5.0</small><h1>后端服务运行中</h1>
+        <main><small>弦集　/　Riffroom API　0.6.0</small><h1>后端服务运行中</h1>
         <b>●　数据库已连接</b><p>当前连接的内网地址</p><code>${address}</code>
         <p>${ready && origin?'<a href="'+origin+'/">打开弦集网页</a> · 已允许网页直连':'安装已完成。接入网页时，在应用设置中填写允许访问的网页 HTTPS 地址，保存后重启。'}</p>
         <small>请勿直接将服务端口暴露到公网。　<a href="/healthz">检查服务状态</a></small></main></html>`);
@@ -57,6 +57,8 @@ export function createBackend({env=process.env,local=false,inviteHost='',lan=fal
     const path=req.url.slice('/api/v1'.length);
     return (path.startsWith('/hub/')?hub:rooms)(req,res,path);
   });
+  server.once('close',hub.close);
+  return server;
 }
 if(import.meta.main){
   const port=Number(process.env.RIFFROOM_PORT||18377);

@@ -3,7 +3,8 @@ import {Readable} from 'node:stream';
 import {createHub} from '../hub.mjs';
 import {createRooms} from '../rooms.mjs';
 
-const hub=createHub(':memory:');
+import {createCaptcha} from '../captcha.mjs';
+const hub=createHub(':memory:','',{},createCaptcha({},{generate:()=> '01734'}));
 const rooms=createRooms({turn:{urls:['turn:relay.example.org:3478'],secret:'sample-test-key'}});
 const origin='http://127.0.0.1:18376';
 const cookies={};
@@ -20,8 +21,12 @@ async function call(who,path,data={},status=200,blob){
   return typeof result==='string'?JSON.parse(result):Buffer.from(result);
 }
 const password='example-'+Date.now();
-for(const name of ['A','B','C']) await call(name,'register',{name,password});
-await call('A','register',{name:'A',password},409);
+async function signup(name,status){
+  const {id:captchaId}=await call(name,'captcha');
+  return call(name,'register',{name,password,captchaId,captchaCode:'01734'},status);
+}
+for(const name of ['A','B','C'])await signup(name,200);
+await signup('A',409);
 await call('guest','create',{name:'test'},401);
 const {id:band}=await call('A','create',{name:'小组'});
 const [team]=(await call('A','home')).bands;

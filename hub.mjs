@@ -4,6 +4,8 @@ import {randomBytes,createHash,scrypt,timingSafeEqual} from 'node:crypto';
 import {promisify} from 'node:util';
 import {mkdirSync} from 'node:fs';
 import {dirname} from 'node:path';
+import {initMedia,recordingExt} from './media.mjs';
+import {createCaptcha} from './captcha.mjs';
 const derive=promisify(scrypt);
 const key=()=>randomBytes(18).toString('hex');
 const hash=x=>createHash('sha256').update(x).digest('hex');
@@ -24,7 +26,7 @@ async function read(req,max) {
   }
   return Buffer.concat(chunks);
 }
-export function createHub(file,publicOrigin=''){
+export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)){
   if(file!==':memory:') mkdirSync(dirname(file),{recursive:true});
   const db=new DatabaseSync(file);
   db.exec(`
@@ -33,7 +35,6 @@ export function createHub(file,publicOrigin=''){
     CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,name TEXT UNIQUE COLLATE NOCASE,salt TEXT,digest BLOB);
     CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,uid TEXT,until INTEGER);
     PRAGMA busy_timeout=5000;
-    CREATE TABLE IF NOT EXISTS score_bytes(sha TEXT PRIMARY KEY,data BLOB NOT NULL);
     CREATE TABLE IF NOT EXISTS score_assets(id TEXT PRIMARY KEY,owner TEXT NOT NULL,title TEXT,ext TEXT,sha TEXT NOT NULL REFERENCES score_bytes(sha),pending INTEGER DEFAULT 0);
     CREATE INDEX IF NOT EXISTS asset_owner ON score_assets(owner);
     CREATE INDEX IF NOT EXISTS asset_sha ON score_assets(sha);
@@ -45,11 +46,12 @@ export function createHub(file,publicOrigin=''){
     CREATE TABLE IF NOT EXISTS scores(band TEXT,song TEXT,added TEXT,PRIMARY KEY(band,song));
     CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,band TEXT,song TEXT,uid TEXT,bar INTEGER,body TEXT);
     CREATE TABLE IF NOT EXISTS configs(band TEXT,song TEXT,uid TEXT,config TEXT,PRIMARY KEY(band,song,uid));
-    CREATE TABLE IF NOT EXISTS stems(band TEXT,song TEXT,track INTEGER,owner TEXT,id TEXT UNIQUE,at REAL,speed REAL,shift INTEGER,bytes BLOB,PRIMARY KEY(band,song,track));
     CREATE TABLE IF NOT EXISTS lists(id TEXT PRIMARY KEY,owner TEXT,local TEXT,name TEXT,updated INTEGER,UNIQUE(owner,local));
     CREATE TABLE IF NOT EXISTS entries(list TEXT REFERENCES lists(id) ON DELETE CASCADE,song TEXT,pos INTEGER,PRIMARY KEY(list,song));
     CREATE TABLE IF NOT EXISTS likes(list TEXT REFERENCES lists(id) ON DELETE CASCADE,uid TEXT,PRIMARY KEY(list,uid));
   `);
+  let media;
+  try{media=initMedia(db,file,env);}catch(e){db.close();throw e;}
   const one=(q,...a)=>db.prepare(q).get(...a);
   const all=(q,...a)=>db.prepare(q).all(...a);
   const run=(q,...a)=>db.prepare(q).run(...a);
@@ -86,7 +88,7 @@ export function createHub(file,publicOrigin=''){
     run('INSERT INTO extra_links SELECT ?,?,?,digest FROM extra_links WHERE scope=? AND song=?',
         scope,id,sha,'user:'+uid,sha);
   }
-  return async (req,res,path)=>{
+  const handler=async (req,res,path)=>{
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Cross-Origin-Resource-Policy','same-origin');
@@ -104,6 +106,7 @@ export function createHub(file,publicOrigin=''){
       const me=one('SELECT id,name FROM users JOIN sessions ON uid=id WHERE token=? AND until>?',token,now);
       const uid=me?.id??'';
       const cookie=(t,age)=>res.setHeader('Set-Cookie','riff_session='+t+'; Path=/api/v1/hub/; Max-Age='+age+'; HttpOnly; SameSite=Strict'+(secure?'; Secure':''));
+      if(action==='captcha')return json(captcha.issue(req.socket.remoteAddress));
       if(action==='register'||action==='login'){
         const host=new URL(origin).hostname;
         if(!secure && (!['127.0.0.1','localhost','[::1]'].includes(host) || !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)))
@@ -115,6 +118,7 @@ export function createHub(file,publicOrigin=''){
         const a=attempts.get(ip)??{until:now+60000,count:0};
         attempts.set(ip,a);
         if(++a.count>20) fail(429,'请稍后再试');
+        if(action==='register')await captcha.verify(data,new URL(origin).hostname);
         const user=one('SELECT * FROM users WHERE name=?',name);
         const salt=user?.salt??key();
         const digest=await derive(data.password,salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024});
@@ -148,10 +152,11 @@ export function createHub(file,publicOrigin=''){
       }
       const {band,id}=data;
       if(action==='file'){
-        const f=one(`SELECT data FROM score_assets JOIN score_bytes USING(sha) WHERE id=? AND (owner=? OR EXISTS(SELECT 1 FROM entries WHERE song=score_assets.id)
+        const f=one(`SELECT sha,size,extension FROM score_assets JOIN score_bytes USING(sha) WHERE id=? AND (owner=? OR EXISTS(SELECT 1 FROM entries WHERE song=score_assets.id)
           OR EXISTS(SELECT 1 FROM scores JOIN members USING(band) WHERE song=score_assets.id AND uid=?))`,id,uid,uid);
         if(!f) fail(404,'无法读取这份曲谱');
-        res.writeHead(200,{'Content-Type':'application/octet-stream'});return res.end(f.data);
+        const content=media.read('scores',f);
+        res.writeHead(200,{'Content-Type':'application/octet-stream'});return res.end(content);
       }
       if(action==='extra' || action==='extra-save'){
         const writing=action==='extra-save',sha=data.sha256;
@@ -202,9 +207,12 @@ export function createHub(file,publicOrigin=''){
         transaction(()=>{
           cleanup(uid);
           if(!one('SELECT 1 FROM score_assets WHERE id=?',fileId)){
-            check(one('SELECT coalesce(sum(length(data)),0) AS n FROM score_assets JOIN score_bytes USING(sha) WHERE owner=?',uid).n+raw.length<=128*1024*1024,'已达到 128 MB 账号曲谱空间上限');
-            run('INSERT OR IGNORE INTO score_bytes VALUES(?,?)',sha,raw);
-            run('INSERT INTO score_assets VALUES(?,?,?,?,?,?)',fileId,uid,label(meta.title,150),meta.ext,sha,now+3600000);
+            const title=label(meta.title,150);
+            check(one('SELECT coalesce(sum(size),0) AS n FROM score_assets JOIN score_bytes USING(sha) WHERE owner=?',uid).n+raw.length<=128*1024*1024,'已达到 128 MB 账号曲谱空间上限');
+            const ext=one('SELECT extension FROM score_bytes WHERE sha=?',sha)?.extension??meta.ext;
+            media.put('scores',raw,ext,sha);
+            run('INSERT OR IGNORE INTO score_bytes VALUES(?,?,?)',sha,raw.length,ext);
+            run('INSERT INTO score_assets VALUES(?,?,?,?,?,?)',fileId,uid,title,meta.ext,sha,now+3600000);
           }
         });
         return json({id:fileId,sha256:sha});
@@ -273,14 +281,19 @@ export function createHub(file,publicOrigin=''){
               [.5,.75,1,1.25,1.5].includes(speed) && Number.isInteger(shift) && Math.abs(shift)<=12);
             const existing=one('SELECT owner FROM stems WHERE band=? AND song=? AND track=?',band,id,track);
             if(existing && existing.owner!==uid)fail(409,'该轨道已有队友的录音');
-            check(one('SELECT coalesce(sum(length(bytes)),0) AS n FROM stems WHERE band=? AND NOT(song=? AND track=?)',band,id,track).n+raw.length<=128*1024*1024,'乐队录音已满');
-            run('INSERT OR REPLACE INTO stems VALUES(?,?,?,?,?,?,?,?,?)',band,id,track,uid,key(),at,speed,shift,raw);
+            check(one('SELECT coalesce(sum(size),0) AS n FROM stems WHERE band=? AND NOT(song=? AND track=?)',band,id,track).n+raw.length<=128*1024*1024,'乐队录音已满');
+            transaction(()=>{
+              const item=media.put('recordings',raw,recordingExt(raw));
+              run('DELETE FROM stems WHERE band=? AND song=? AND track=?',band,id,track);
+              run('INSERT INTO stems VALUES(?,?,?,?,?,?,?,?,?,?,?)',band,id,track,uid,key(),at,speed,shift,item.sha,item.size,item.extension);
+            });
           } else if(action==='stems'){
             return json(all('SELECT s.id,track,at,speed,shift,u.name AS owner,s.owner=? AS mine FROM stems s JOIN users u ON s.owner=u.id WHERE band=? AND song=?',uid,band,id));
           } else if(action==='stem-audio'){
-            const clip=one('SELECT bytes FROM stems WHERE id=? AND band=? AND song=?',data.clip,band,id);
+            const clip=one('SELECT sha,size,extension FROM stems WHERE id=? AND band=? AND song=?',data.clip,band,id);
             if(!clip)fail(404,'乐队录音已删除');
-            res.writeHead(200,{'Content-Type':'application/octet-stream'});return res.end(clip.bytes);
+            const audio=media.read('recordings',clip);
+            res.writeHead(200,{'Content-Type':'application/octet-stream'});return res.end(audio);
           } else if(action==='stem-delete'){
             if(!run('DELETE FROM stems WHERE id=? AND band=? AND song=? AND owner=?',data.clip,band,id,uid).changes)fail(403,'只能删除自己的录音');
           } else if(action==='note'){
@@ -299,5 +312,12 @@ export function createHub(file,publicOrigin=''){
       }
       return json({ok:true});
     } catch(e) {json({error:e.status?e.message:'请求失败，请检查输入'},e.status??400);}
+    finally{
+      if(['upload','publish','unpublish','stem','stem-delete','remove'].includes(path.slice(5))){
+        try{media.collect();}catch{console.warn('媒体清理暂缓');}
+      }
+    }
   };
+  handler.close=()=>db.close();
+  return handler;
 }
