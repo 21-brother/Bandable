@@ -170,5 +170,5 @@ export function createCollections(render,message) {
     delete state.tags[id];
     save();
   }
-  return {draw,reset,edit,tags,byId,shelf,move,forget,groups:()=>state.groups};
+  return {draw,reset,edit,tags,byId,shelf,move,forget,select:id=>{selected=id;},groups:()=>state.groups};
 }

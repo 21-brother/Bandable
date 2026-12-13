@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="/collections.css">
   <link rel="stylesheet" href="/studio.css">
   <link rel="stylesheet" href="/hub.css">
+  <link rel="stylesheet" href="/workspace.css">
   <script defer src="/icons/dist/umd/lucide.min.js"></script>
   <script defer src="/alpha/dist/alphaTab.min.js"></script>
   <script type="module" src="/app.js"></script>
@@ -20,14 +21,14 @@
 <body>
 <header><div class="wrap top">
   <a class="brand" href="/" aria-label="弦集首页"><span class="logo"><b></b><b></b><b></b><b></b><b></b></span>弦集</a>
-  <nav aria-label="曲库"><button id="online" aria-pressed="true"><i data-lucide="compass"></i>在线谱库</button><button id="mine" aria-pressed="false"><i data-lucide="library"></i>我的曲谱</button><button id="playlists" aria-pressed="false"><i data-lucide="list-music"></i>我的歌单</button><button id="space-open"><i data-lucide="audio-lines"></i>乐队空间</button></nav>
+  <nav aria-label="曲库"><button id="online" aria-pressed="true"><i data-lucide="compass"></i>在线谱库</button><button id="mine" aria-pressed="false"><i data-lucide="library"></i>我的曲谱</button><button id="playlists" aria-pressed="false"><i data-lucide="list-music"></i>我的歌单</button><button id="space-open" aria-pressed="false"><i data-lucide="audio-lines"></i>乐队空间</button></nav>
   <div class="reading"><button id="back" title="返回曲库" aria-label="返回曲库"><i data-lucide="chevron-left"></i>返回</button>
   <div class="song-info"><h2 id="title"></h2><div id="song-meta"></div></div><div class="reading-files">
     <button id="export-band" aria-label="导出组合" title="将各声部当前难度导出为 Guitar Pro，包含已静音的声部" hidden><i data-lucide="file-music"></i>导出组合</button>
     <button id="save" title="下载原谱" aria-label="下载原谱"><i data-lucide="download"></i>下载原谱</button>
   </div></div>
   <div class="global-tools">
-  <button id="account" title="账号" aria-label="账号"><i data-lucide="circle-user-round"></i><span>登录</span></button>
+  <button id="account" aria-pressed="false" title="账号" aria-label="账号"><b hidden aria-hidden="true"></b><i data-lucide="circle-user-round"></i><span>登录</span></button>
   <button id="rooms" title="排练室" aria-label="排练室"><i data-lucide="users"></i><span>排练室</span></button>
   <button id="settings" aria-label="设置" title="设置"><i data-lucide="settings"></i><span>设置</span></button>
   <button class="primary" id="open" title="打开本地谱" aria-label="打开本地谱"><i data-lucide="folder-open"></i>打开本地谱</button></div>
@@ -36,6 +37,76 @@
 <main class="wrap" id="library">
   <div id="connection-notice" role="status" hidden><span></span><button type="button">重新连接</button><a class="switch-entry"></a></div>
   <button id="room-banner" hidden><i data-lucide="users"></i><strong></strong><span></span><i data-lucide="chevron-right"></i></button>
+  <section id="profile" class="workspace" aria-labelledby="profile-name" hidden>
+    <div class="studio-cover">
+      <div class="profile-record" aria-hidden="true"></div>
+      <div class="identity">
+        <span class="portrait" id="profile-avatar" aria-hidden="true"></span>
+        <div><div class="overline">个人主页</div><h1 id="profile-name"></h1></div>
+      </div>
+      <div class="totals">
+        <button id="profile-scores"><b></b>本机曲谱</button>
+        <button id="profile-local"><b></b>本机歌单</button>
+        <button id="profile-shared"><b></b>公开歌单</button>
+        <button id="profile-teams"><b></b>我的乐队</button>
+      </div>
+    </div>
+    <div class="workspace-grid">
+      <section class="panel">
+        <div class="panel-heading"><h2>我的歌单</h2><button class="primary" id="profile-create"><i data-lucide="plus"></i>新建歌单</button></div>
+        <div class="switches" role="group" aria-label="歌单范围"><button id="local-tab">本机歌单</button><button id="public-tab">已公开</button></div>
+        <div id="profile-lists"></div>
+      </section>
+      <div class="rail">
+        <section class="panel">
+          <div class="panel-heading"><h2>我的乐队</h2><button id="profile-space">乐队空间<i data-lucide="arrow-up-right"></i></button></div>
+          <div id="profile-bands"></div>
+          <button class="wide" id="profile-join"><i data-lucide="plus"></i>创建或加入乐队</button>
+        </section>
+        <section class="panel utility" aria-label="账号操作">
+          <button id="profile-settings"><i data-lucide="settings"></i>偏好设置<i data-lucide="chevron-right"></i></button>
+          <button id="logout"><i data-lucide="log-out"></i>退出登录</button>
+        </section>
+      </div>
+    </div>
+  </section>
+  <section id="space-box" class="workspace" aria-labelledby="space-title" hidden>
+    <div class="studio-cover">
+      <div class="soundprint" aria-hidden="true"></div>
+      <div class="overline"><i data-lucide="audio-lines"></i>乐队空间<span id="band-role"></span></div>
+      <h1 id="space-title"></h1>
+      <p id="space-summary"></p>
+      <div class="cover-actions">
+        <button id="band-rehearse"><i data-lucide="headphones"></i>排练选谱</button>
+        <button id="space-login"><i data-lucide="circle-user-round"></i>登录或注册</button>
+        <select id="band-select" aria-label="切换乐队"></select>
+        <button id="band-manage"><i data-lucide="plus"></i>创建或加入乐队</button>
+      </div>
+    </div>
+    <div class="workspace-grid" id="space-content">
+      <section class="panel">
+        <div class="panel-heading"><h2>乐队曲谱 <small id="band-count"></small></h2><button id="band-add" class="primary"><i data-lucide="plus"></i>添加曲谱</button></div>
+        <label class="lookup"><i data-lucide="search"></i><input type="search" id="space-search" aria-label="搜索乐队曲谱" placeholder="搜索曲名、作者或格式"></label>
+        <div id="band-items"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-heading"><h2>乐队成员 <small id="people-count"></small></h2></div>
+        <div id="people"></div>
+        <div id="band-invite">
+          <div class="panel-heading"><strong>乐队邀请码</strong><button id="invite-copy">复制</button></div>
+          <div><code></code><button id="invite-show" aria-label="显示邀请码" aria-pressed="false"><i data-lucide="eye"></i></button></div>
+          <p>持码即可加入，请仅分享给队友。</p>
+        </div>
+      </section>
+    </div>
+    <div id="space-intro">
+      <div class="panel"><i data-lucide="library"></i><h2>共享曲库</h2><p>把在线谱和本机曲谱加入乐队，成员随时可以看谱、下载。</p></div>
+      <div class="panel"><i data-lucide="message-square"></i><h2>谱面标注</h2><p>在小节上写下段落提示和编排想法，让队友打开谱子就能看到。</p></div>
+      <div class="panel"><i data-lucide="headphones"></i><h2>一起排练</h2><p>从乐队曲库选曲，邀请队友进房。每个人都可以保存自己的练习设置。</p></div>
+    </div>
+  </section>
+
+  <div id="library-content">
   <section id="feature">
     <div class="art" aria-hidden="true"></div>
     <div class="copy">
@@ -71,6 +142,7 @@
     </div>
   </section>
   <footer><span>本地打开支持 Guitar Pro 3–8、MusicXML、MXL和 PDF</span><button id="credits">关于与许可</button></footer>
+  </div>
 </main>
 <main class="wrap" id="reader" hidden>
   <section id="band" aria-label="轨道控制">
@@ -430,27 +502,23 @@
    <div class="room-actions"><button id="login" class="primary" value="login">登录</button><button id="register" type="button">注册新账号</button>
      <button id="back-login" type="button" hidden>返回登录</button><button id="signup-submit" class="primary" value="register" hidden disabled>注册并登录</button></div>
  </form>
- <div id="profile" hidden><h3 id="profile-name"></h3><p>我的公开歌单</p><div id="my-public"></div><button id="logout">退出登录</button></div>
 </dialog>
 <dialog class="hub" id="public-box" aria-labelledby="public-title">
  <div class="pref-head"><h2 id="public-title">热门歌单</h2><button data-close aria-label="关闭"><i data-lucide="x"></i></button></div>
  <div id="public-items"></div>
 </dialog>
-<dialog class="hub" id="space-box" aria-labelledby="space-title">
- <div class="pref-head"><h2 id="space-title">乐队空间</h2><button data-close aria-label="关闭"><i data-lucide="x"></i></button></div>
- <details id="band-new"><summary>创建或加入乐队</summary>
- <form id="band-create"><input required maxlength="40" placeholder="乐队名称" aria-label="乐队名称"><button class="primary">创建乐队</button></form>
- <form id="band-join"><input required maxlength="40" placeholder="乐队邀请码" aria-label="乐队邀请码"><button>加入乐队</button></form></details>
- <div id="space-content">
-  <label>当前乐队<select id="band-select"></select></label>
-  <p id="people"></p>
-  <div id="band-invite"><span>邀请码</span><code></code><button id="invite-copy">复制</button></div>
-  <div class="lineup"><strong>乐队曲谱</strong><button id="band-rehearse"><i data-lucide="users"></i>排练选谱</button></div>
-  <div id="band-items"></div>
-  <div class="lineup"><select id="band-catalog" aria-label="选择要添加的曲谱"></select><button class="primary" id="band-add">加入空间</button></div>
-  <p>可从在线谱库和我的曲谱添加。空间内的谱面及标注对乐队成员可见，个人练习设置分别保存。</p>
- </div>
+<dialog class="hub" id="band-new" aria-labelledby="band-new-title">
+ <div class="pref-head"><h2 id="band-new-title">创建或加入乐队</h2><button data-close aria-label="关闭"><i data-lucide="x"></i></button></div>
+ <form id="band-create"><label for="new-band-name">组建自己的乐队</label><div><input id="new-band-name" required maxlength="40" placeholder="乐队名称"><button class="primary">创建乐队</button></div></form>
+ <form id="band-join"><label for="new-band-code">已有队友的邀请？</label><div><input id="new-band-code" required maxlength="40" placeholder="乐队邀请码"><button>加入乐队</button></div></form>
 </dialog>
+<dialog class="hub" id="band-picker" aria-labelledby="picker-title">
+ <div class="pref-head"><h2 id="picker-title">添加曲谱</h2><button data-close aria-label="关闭"><i data-lucide="x"></i></button></div>
+ <p>从在线谱库或我的曲谱中选择，暂不支持 PDF。</p>
+ <input type="search" id="picker-search" aria-label="搜索可添加的曲谱" placeholder="搜索曲名、作者或格式">
+ <div id="band-catalog"></div>
+</dialog>
+
 <dialog class="hub" id="note-box" aria-labelledby="note-title">
  <div class="pref-head"><h2 id="note-title">乐队标注</h2><button data-close aria-label="关闭"><i data-lucide="x"></i></button></div>
  <div id="note-list"></div>

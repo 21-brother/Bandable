@@ -90,7 +90,9 @@ function textSpan(text) {
   return span;
 }
 function render() {
-  el('online').setAttribute('aria-pressed',!mine && !grouped);
+  el('space-open').setAttribute('aria-pressed',!el('space-box').hidden);
+  el('account').setAttribute('aria-pressed',!el('profile').hidden);
+  el('online').setAttribute('aria-pressed',!el('library-content').hidden && !mine && !grouped);
   el('playlists').setAttribute('aria-pressed',grouped);
   el('mine').setAttribute('aria-pressed',mine);
   el('feature').hidden = mine || grouped;
@@ -252,8 +254,12 @@ function closeReader() {
   el('library').hidden=false;
   message('');
 }
-function selectLibrary(local) {
+function selectLibrary(local,shelfId) {
   if(!rehearsal.active) closeReader();
+  el('space-box').hidden=local!=='space';
+  el('profile').hidden=local!=='profile';
+  el('library-content').hidden=local==='space'||local==='profile';
+  if(shelfId)collections.select(shelfId);
   mine=local===true;
   grouped=local==='playlists';
   collections.reset();
@@ -1219,9 +1225,11 @@ el('query').oninput=render;
 document.addEventListener('keydown',e=>{
   if(e.key!=='/' || e.ctrlKey || e.altKey || e.metaKey || el('library').hidden ||
     document.querySelector('dialog[open]') || e.target.closest('input,select,textarea,[contenteditable]')) return;
+  const field=el('library-content').hidden?el('space-search'):el('query');
+  if(!field.getClientRects().length)return;
   e.preventDefault();
-  el('query').focus();
-  el('query').select();
+  field.focus();
+  field.select();
 });
 el('back').onclick=()=>rehearsal.active?rehearsal.browse():closeReader();
 el('save').onclick=()=>download(current,el('save'));
@@ -1257,6 +1265,7 @@ el('notation').onclick=event=>{
 };
 el('credits').onclick=()=>el('about').showModal();
 const community=createCommunity({
+  selectLibrary,savedCount:()=>saved.length,
   library,collections,show,getFile,fileKey,message,jump:jumpToBar,get band(){return band;},
   catalog:()=>[...library,...saved].filter((x,i,a)=>a.findIndex(y=>x.id===y.id)===i),
   openRoom:group=>rehearsal.openGroup(group),following:()=>rehearsal.linked,

@@ -7,7 +7,7 @@ body:has(#reader:not([hidden])) #account{display:none}
 #hot-more,#publish-list,#hide-list,#team-bar button{color:var(--deep);font-size:.82rem;white-space:nowrap;padding:0 8px;min-height:30px}
 #hot-list{display:flex;align-items:center;gap:12px;overflow:auto;margin-top:10px;scrollbar-width:thin;font-size:.86rem;color:var(--muted)}
 #hot-list>span{flex:1}
-#hot-list button,#band-rehearse,#band-join button{color:var(--deep);font-size:.87rem;white-space:nowrap;background:var(--wash)}
+#hot-list button,#band-join button{color:var(--deep);font-size:.87rem;white-space:nowrap;background:var(--wash)}
 #hot-list .hot-card{padding:12px;gap:12px;flex:0 0 calc(25% - 9px);min-width:205px;text-align:left;color:var(--ink);background:white;border:1px solid var(--line);justify-content:flex-start}
 .hot-card span{min-width:0}
 .hot-card :is(b,small){display:block;text-overflow:ellipsis;overflow:hidden}
@@ -24,15 +24,11 @@ body:has(#reader:not([hidden])) #account{display:none}
 .hub :is(summary,#invite-copy){color:var(--deep)}
 .hub :is(button,code){white-space:nowrap}
 .hub [data-busy]{opacity:.65;pointer-events:none}
-.hub #band-invite,.hub #band-new form,.hub #band-items>div,.hub #note-list>div,.hub #my-public>div{display:flex;align-items:center;gap:7px;justify-content:space-between;font-size:.83rem}
-.hub #band-invite{border-radius:10px;background:var(--soft);padding:0 9px}
-#band-new input{margin-bottom:6px}
-#band-items,#note-list,#my-public,#public-items{max-height:38dvh;overflow:auto;scrollbar-width:thin;margin-top:10px}
-#my-public span{overflow-wrap:anywhere}
-.hub :is(#band-items,#note-list,#public-items) > button,.hub :is(#band-items,#note-list) div>button:first-child{flex:1;display:flex;justify-content:flex-start;text-align:left;white-space:normal;overflow-wrap:anywhere;font-size:.88rem;padding:8px}
+.hub #note-list>div{display:flex;align-items:center;gap:7px;justify-content:space-between;font-size:.83rem}
+#note-list,#public-items{max-height:38dvh;overflow:auto;scrollbar-width:thin;margin-top:10px}
+.hub :is(#note-list,#public-items)>button,.hub #note-list div>button:first-child{flex:1;display:flex;justify-content:flex-start;text-align:left;white-space:normal;overflow-wrap:anywhere;font-size:.88rem;padding:8px}
 .hub #public-items>button{width:100%;border-bottom:1px solid var(--line)}
-.hub :is(#band-items,#note-list,#my-public) div>button:last-child:not(:only-child){color:#af3449;font-size:.78rem;padding-inline:7px}
-.hub #band-catalog{margin:0;flex:1}
+.hub #note-list div>button:last-child:not(:only-child){color:#af3449;font-size:.78rem;padding-inline:7px}
 #team-bar{width:100%;display:flex;align-items:center;gap:9px;color:#354785;font-size:.8rem}
 #team-bar b,#team-hint,.recorded span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #team-bar b{max-width:25%}
@@ -68,7 +64,6 @@ body:has(#reader:not([hidden])) #account{display:none}
  #team-bar{gap:2px}#team-bar button{font-size:.75rem;padding-inline:5px}
  #session-bar:has(#record-status:not([hidden])){flex-wrap:wrap}
  .hub button{font-size:.81rem;padding-inline:10px}
- .hub #band-invite{font-size:.75rem}
 }
 @media(max-width:440px){nav svg.lucide{display:none}body:has(#reader[hidden]) #rooms span{display:none}}
 @media(max-width:350px){body:has(#reader[hidden]) #open{font-size:0;padding-inline:7px;gap:0}}

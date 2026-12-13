@@ -1,3 +1,4 @@
+import {createWorkspace} from './workspace.js';
 import {apiFetch} from './api.js';
 import {registrationForm} from './registration.js';
 const el=id=>document.getElementById(id);
@@ -59,8 +60,8 @@ export function drawRecordings(items,remove){
   if(items.length)lucide.createIcons();
 }
 export function createCommunity(app) {
-  let state={lists:[],bands:[],publications:[]},active='',sheet,saveTimer;
-  const band=()=>state.bands.find(b=>b.id===active)??state.bands[0];
+  const guest=()=>({lists:[],bands:[],publications:[]});
+  let state=guest(),sheet,saveTimer,refreshId=0;
   const base=s=>app.library.find(x=>x.id===s.id)??{...s,asset:s.id,filename:s.title+'.'+s.ext,source:'社区曲谱'};
   const bandSong=(b,s)=>({...base(s),band:b.id,songId:s.id,id:'band:'+b.id+':'+s.id,team:b.name});
   const groups=()=>state.bands.map(b=>({name:'乐队 · '+b.name,id:'band:'+b.id,songs:b.songs.map(s=>bandSong(b,s)).filter(s=>s.ext!=='pdf')})).filter(g=>g.songs.length);
@@ -70,11 +71,19 @@ export function createCommunity(app) {
     el('publish-list').textContent=selected()?'更新公开歌单':'公开歌单';
     el('hide-list').hidden=!selected();
     el('account').querySelector('span').textContent=state.me?.name||'登录';
-    el('account').title=state.me?.name||'账号登录';
+    const account=el('account'),avatar=account.querySelector('b');
+    account.title=state.me?'个人主页 · '+state.me.name:'账号登录';
+    account.setAttribute('aria-label',account.title);
+    avatar.hidden=!state.me;
+    avatar.textContent=Array.from(state.me?.name||'')[0]?.toUpperCase()||'';
+    account.classList.toggle('signed-in',!!state.me);
+    renderWorkspace();
   }
   async function refresh(){
-    state=await hubRequest('home');
-    if(!band()) active='';
+    const id=++refreshId;
+    const result=await hubRequest('home');
+    if(id!==refreshId)return;
+    state=result;
     render();
     el('hot-list').replaceChildren();
     el('hot-more').hidden=!state.lists.length;
@@ -90,16 +99,9 @@ export function createCommunity(app) {
       card.append(art,info);
       el('hot-list').append(card);
     }
-    el('profile').hidden=!state.me;el('account-form').hidden=!!state.me;
-    el('profile-name').textContent=state.me?.name||'';
-    el('my-public').replaceChildren(...state.publications.map(p=>{
-      const l=state.lists.find(x=>x.id===p.id);
-      const row=node('div','');row.append(node('span',l?.name||p.name),button('取消公开',()=>hide(p)));return row;
-    }));
-    if(!state.publications.length) el('my-public').textContent='还没有公开歌单';
+    if(state.me)el('account-box').close();
   }
   const login=()=>{if(state.me)return true;open('account-box');return false;};
-  el('account').onclick=()=>open('account-box');
   const signup=registrationForm(hubRequest);
   el('account-form').onsubmit=run(async()=>{
     const registering=signup.active();
@@ -112,12 +114,16 @@ export function createCommunity(app) {
       throw err;
     }
     el('account-password').value='';
-    await refresh();el('account-box').close();
+    await refresh();
+    if(!state.me)throw Error('登录状态未保存，请检查浏览器的 Cookie 设置。');
     app.message('已登录 · '+state.me.name);
   });
   el('logout').onclick=run(async()=>{
-    await hubRequest('logout');await refresh();
-    el('account-box').close();el('space-box').close();
+    await hubRequest('logout');
+    state=guest();
+    el('hot-list').replaceChildren();
+    render();
+    await refresh();
     app.message('已退出账号');
   });
   for(const close of document.querySelectorAll('[data-close]')) close.onclick=()=>close.closest('dialog').close();
@@ -164,62 +170,7 @@ export function createCommunity(app) {
     await hubRequest('unpublish',{id:list.id});await refresh();app.message('已取消公开');
   }
   el('hide-list').onclick=run(()=>hide(selected()));
-  function drawSpace(){
-    const b=band();
-    el('space-content').hidden=!b;
-    el('band-new').open=!b;
-    if(!b)return;
-    active=b.id;
-    el('band-select').replaceChildren(...state.bands.map(x=>new Option(x.name,x.id,false,x.id===active)));
-    el('people').textContent=b.people.length+' 位成员 · '+b.people.join('、');
-    el('band-invite').hidden=!b.mine;
-    el('band-invite').querySelector('code').textContent=b.invite??'';
-    const rows=el('band-items');
-    rows.replaceChildren();
-    if(!b.songs.length) rows.append(node('p','添加第一份曲谱，和队友一起标注。'));
-    el('band-rehearse').disabled=!b.songs.some(x=>base(x).ext!=='pdf');
-    for(const raw of b.songs) {
-      const song=bandSong(b,raw);
-      const row=node('div','');
-      row.append(button(song.title+(raw.reviewed?' · 已精校':''),()=>{el('space-box').close();return app.show(song);}),button('移除',async()=>{
-        if(!confirm('从乐队移除《'+song.title+'》及其队内标注、录音和练习设置？'))return;
-        await hubRequest('remove',{band:b.id,id:raw.id});await refresh();drawSpace();
-      }));
-      if(!raw.removable)row.lastChild.remove();
-      rows.append(row);
-    }
-    const options=app.catalog().filter(s=>s.ext!=='pdf');
-    el('band-catalog').replaceChildren(...options.map(s=>new Option(s.title,s.id)));
-  }
-  el('space-open').onclick=run(async()=>{
-    await refresh();if(!login())return;
-    drawSpace();open('space-box');
-  });
-  el('band-select').onchange=e=>{active=e.target.value;drawSpace();};
-  el('invite-copy').onclick=run(async()=>{
-    await navigator.clipboard.writeText(band().invite);
-    el('invite-copy').textContent='已复制';setTimeout(()=>el('invite-copy').textContent='复制',1600);
-  });
-  for(const action of ['create','join']){
-    const form=el('band-'+action);
-    form.onsubmit=run(async()=>{
-      const value=form.querySelector('input').value;
-      const result=await hubRequest(action,action==='create'?{name:value}:{invite:value});
-      active=result.id;
-      form.reset();await refresh();drawSpace();
-    });
-  }
-  el('band-add').onclick=run(async()=>{
-    const b=band(),song=app.catalog().find(s=>s.id===el('band-catalog').value);
-    if(!song)return;
-    if(!confirm('分享《'+song.title+'》和当前账号对应的精校数据给乐队「'+b.name+'」？成员可以查看、下载和排练。'))return;
-    const asset=await upload(song);
-    await hubRequest('add',{band:b.id,...asset});await refresh();drawSpace();
-  });
-  el('band-rehearse').onclick=()=>{
-    el('space-box').close();
-    app.openRoom('band:'+active);
-  };
+  const renderWorkspace=createWorkspace({app,button,run,open,home:()=>state,refresh,request:hubRequest,base,bandSong,upload,hide,openPublic});
   function reset(){
     if(saveTimer) save().catch(()=>{});
     sheet=null;
