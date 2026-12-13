@@ -1,0 +1,53 @@
+#!/bin/sh
+set -eu
+umask 077
+app=${TRIM_APPDEST:?}
+state=${TRIM_PKGVAR:?}
+node="$app/bin/node"
+pidfile="$state/riffroom.pid"
+log="$state/server.log"
+exec 9>"$state/lifecycle.lock"
+flock -x 9
+running() {
+    [ -s "$pidfile" ] || return 1
+    read -r pid < "$pidfile" || return 1
+    case "$pid" in ''|*[!0-9]*|0|1) return 1;; esac
+    [ -r "/proc/$pid/cmdline" ] || return 1
+    tr '\000' '\n' < "/proc/$pid/cmdline" | grep -Fxq -- "$app/api.mjs"
+}
+stop() {
+    if running; then
+        kill -TERM "$pid" || ! running
+        count=0
+        while running; do
+            count=$((count+1))
+            [ "$count" -lt 100 ] || return 1
+            sleep 0.1
+        done
+    fi
+    rm -f -- "$pidfile"
+}
+case "${1:-}" in
+start)
+    if running; then exit 0; fi
+    cd "$app"
+    [ -x "$node" ] || { echo 'Missing executable runtime' >&2; exit 1; }
+    export RIFFROOM_DB="$state/riffroom.sqlite" RIFFROOM_PORT=18377
+    export RIFFROOM_ORIGIN="${wizard_frontend:-}"
+    export RIFFROOM_TURN_URL="${wizard_turn_url:-}"
+    export RIFFROOM_TURN_SECRET="${wizard_turn_secret:-}"
+    if [ -s "$log" ] && [ "$(wc -c < "$log")" -gt 1048576 ]; then
+        mv -f -- "$log" "$log.old"
+    fi
+    "$node" "$app/api.mjs" --lan 9>&- </dev/null >>"$log" 2>&1 &
+    pid=$!
+    echo "$pid" > "$pidfile"
+    # Confirm both the app process and its HTTP listener before reporting success.
+    if "$node" "$app/probe.cjs" 9>&- && running; then exit 0; fi
+    stop
+    echo "Riffroom start failed. Check $log" >&2
+    exit 1 ;;
+stop) stop ;;
+status) if running; then exit 0; fi; exit 3 ;;
+*) exit 1 ;;
+esac

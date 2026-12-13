@@ -1,0 +1,17 @@
+{
+  "name": "riffroom",
+  "main": "index.mjs",
+  "compatibility_date": "2026-09-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "run_worker_first": ["/api/config"]
+  },
+  "routes": [{"pattern":"bandable.example.com/*","zone_name":"example.com"}],
+  "vars": {
+    "FRONTEND_ORIGIN": "https://bandable.example.com",
+    "BACKEND_ORIGIN": "https://bandable-api.example.com:16666",
+    "LAN_BACKEND_ORIGIN": "https://bandable-lan.example.com:16666"
+  }
+}

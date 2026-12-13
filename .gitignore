@@ -1,0 +1,15 @@
+node_modules/
+work/
+dist/
+.dev.vars*
+.env
+.env.*
+.wrangler/
+__pycache__/
+*.sqlite*
+*.db
+*.log
+*.pfx
+*.pem
+*.key
+cloudflare.yml

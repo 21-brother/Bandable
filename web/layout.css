@@ -1,0 +1,221 @@
+/* More room for songs on the library landing page. */
+@media(min-width:761px){
+  .wrap{width:min(1220px,92%)}
+  .top{height:68px}
+  #feature{margin-top:24px}
+  .copy{padding-block:25px}
+  .catalog{margin-top:26px}
+  .catalog .bar{gap:16px}
+  .catalog .search{width:clamp(240px,25vw,330px)}
+  .filters{margin:12px 0}
+  .row:not(.legend){min-height:74px;padding-block:10px}
+  .row:not(.legend):hover{background:#f3f3ef;border-radius:10px}
+}
+body:has(#reader[hidden]) .reading{display:none}
+body:has(#reader:not([hidden])){background:#f3f4f1;min-height:100dvh}
+body:has(#reader:not([hidden])) .top,#reader{
+  width:min(1740px,calc(100% - 40px));gap:16px
+}
+body:has(#reader:not([hidden])) .top{height:66px;padding:0;flex-wrap:nowrap}
+body:has(#reader:not([hidden])) :is(nav,#settings){display:none}
+body:has(#reader:not([hidden])) .brand{font-size:1.22rem;flex:none}
+body:has(#reader:not([hidden])) .logo{width:31px;height:31px;border-radius:9px}
+body:has(#reader:not([hidden])) #open{min-height:36px;padding:0 14px;white-space:nowrap;font-size:.87rem}
+.top .reading{margin:0;flex:1;min-width:0;gap:14px}
+.reading h2{font-size:1.17rem}
+#song-meta{font-size:.78rem;line-height:1.35;margin-top:2px}
+#back{padding:0 8px;margin:0;border:0;color:#61665e;gap:3px}
+.reading-files{gap:4px}
+.reading-files button{font-size:.85rem;min-height:36px;padding-inline:12px}
+#export-band{background:transparent;color:#42463e;font-weight:500}
+#export-band:hover{background:#f1f2ef}
+
+/* The mixer remains available while the score scrolls. */
+#reader{display:flex;align-items:flex-start;padding:14px 0 24px}
+.desk{flex:1;min-width:0;container-type:inline-size}
+#reader>#band{position:sticky;top:10px;width:clamp(244px,19vw,284px);flex:none;max-height:calc(100dvh - 24px);overflow:auto;scrollbar-width:thin}
+#band,.controls,#paper{background:#fff;border:1px solid #e0e3dc;border-radius:14px;box-shadow:0 2px 5px #1c2a2004}
+#band{padding:0 12px}
+.band-head{margin:0;min-height:54px;gap:6px;background:white;position:sticky;top:0;z-index:1}
+.band-head button{padding:0 8px;min-height:31px;font-size:.79rem;gap:4px;border-radius:8px}
+#band-title{font-size:.89rem;margin-right:auto}
+#reset-parts{padding:0;width:29px}
+#reset-parts span{display:none}
+#reset-parts svg,#all-parts svg{width:15px}
+.mix-info{display:flex;align-items:center;margin-bottom:8px}
+.mix-info:has(#clear-mix[hidden]){display:none}
+#mix-status{font-size:.75rem}
+#clear-mix{font-size:.73rem;min-height:26px;padding-inline:7px}
+#parts{grid-template-columns:minmax(0,1fr);gap:7px}
+#parts .part{padding:10px 11px 9px;border-radius:10px;border-color:#e9eae5;display:block}
+#parts .part:has(.choose-part[aria-pressed=true]){background:#fff7f1;border-color:#f4ac89;box-shadow:inset 3px 0 #dc5525}
+.choose-part{font-size:.88rem}
+.choose-part svg{width:27px;height:27px;padding:5px}
+.part-top .mix-key{width:29px;min-height:28px}
+.part input{height:18px;margin:6px 0 0;display:block}
+.scale{font-size:.73rem;margin-top:3px}
+#parts-note{margin:12px 2px 14px;font-size:.77rem}
+#parts-note span{display:block;margin:6px 0 0;line-height:1.6}
+#paper{margin:12px 0 0}
+#controls[hidden]+#paper{margin-top:0}
+
+/* Transport and score modes scale with the width left by the mixer. */
+.controls{top:0;margin:0;padding:10px 14px;gap:8px;box-shadow:0 3px 10px #22362408}
+.deck{display:flex;gap:8px;align-items:center;width:100%;min-width:0}
+.deck :is(button,select,.tempo){font-size:.84rem;min-height:36px;border-radius:8px}
+#focus,#fold{padding:0;flex:none;width:34px;min-height:36px;color:#525950}
+#fold{gap:5px;width:auto;padding-inline:8px;font-size:.84rem}
+#fold[aria-expanded=false] svg{transform:none}
+#fold[aria-expanded=true],#focus[aria-pressed=true]{color:#ad3a16;background:#ffede4}
+#focus[aria-pressed=true] svg:first-child,#focus[aria-pressed=false] svg:last-child{display:none}
+#focus svg{width:16px}
+.transport{min-width:0;flex:1 1 auto;gap:5px}
+#play{min-height:37px;padding:0 13px;border-radius:9px}
+#stop{padding:0;width:26px;flex:none}
+#speed,#track{padding:6px 7px}
+#track{width:clamp(94px,11cqw,160px);max-width:none;min-width:0}
+#notation{gap:1px;padding:3px;border-radius:9px;background:#f0f1ed}
+#notation button{padding:0 10px;font-size:.82rem;min-height:31px;border-radius:7px}
+#annotation-tools,#practice-tools,.tools .tempo{min-height:36px;font-size:.83rem}
+#reader-settings{width:32px}
+#harmony-info{gap:8px 14px;padding-top:8px}
+#now-key{font-size:.8rem}
+#bar-number{min-width:82px}
+#key-source{font-size:.73rem}
+#key-points{gap:4px}
+#key-points button{font-size:.78rem;border-radius:6px;min-height:26px}
+#key-points button span{display:none}
+#analysis-toggle{display:none;min-height:28px;padding:0 6px;gap:4px;font-size:.76rem;margin-left:auto}
+#analysis-toggle svg{width:13px}
+#analysis-toggle[aria-expanded=true] svg{transform:rotate(180deg)}
+#chord-legend{gap:5px;scrollbar-width:thin}
+#chord-legend span{padding-inline:7px}
+#key-route:not([hidden])+#chord-legend{flex:1 1 260px}
+#structure{padding-top:5px}
+.structure-head{gap:9px}
+#section-strip{gap:5px;padding:4px 0 0}
+#section-strip .segment{flex-direction:column;align-items:flex-start;justify-content:flex-start;height:58px;
+  padding:5px 9px 0;gap:0;line-height:1.4;min-width:max-content}
+#section-strip .segment b{font-size:.8rem}
+#section-strip .segment small{font-size:.68rem}
+.section-density{bottom:4px;transform:scaleY(.8);transform-origin:bottom}
+#section-strip .segment[aria-current=true]{box-shadow:inset 0 0 0 1px #0001}
+@container(max-width:1060px){
+  #fold span,#annotation-tools svg:first-child{display:none}
+  .deck{gap:5px}
+  #notation button{padding-inline:7px}
+  #track{width:96px}
+  #play{padding-inline:10px}
+  .tools .tempo{padding-inline:6px}
+  #key-route:not([hidden])+#chord-legend{flex-basis:190px}
+}
+@container(max-width:930px){
+  .deck{flex-wrap:wrap;gap:6px}
+  .transport{order:-2;flex:1 0 calc(100% - 40px);gap:7px}
+  #focus{order:-1}
+  #fold span,#annotation-tools svg:first-child{display:inline}
+  #track{width:clamp(92px,22cqw,185px)}
+  .tools{margin-left:auto}
+  #notation button{padding-inline:11px}
+  #analysis-toggle:not([hidden]){display:flex}
+  #analysis-toggle[aria-expanded=false]:not([hidden])~*{display:none}
+  #key-route{flex-basis:100%}
+  #key-route:not([hidden])+#chord-legend{flex-basis:100%}
+}
+.focused #band,.focused :is(#fold,#track,#notation,.tools,#structure,#harmony-info,#notation-note,#shift-note){display:none}
+.focused #controls{padding-block:7px}
+.focused .transport{flex:1;order:0}
+.focused #focus{order:1}
+.focused #paper{margin-top:6px}
+
+@media(max-width:1050px){
+  #reader,body:has(#reader:not([hidden])) .top{width:calc(100% - 24px);gap:10px}
+  #reader{padding-top:10px}
+  #band{width:100%;max-height:42dvh;overflow:auto;overscroll-behavior:contain;border-radius:10px}
+  #parts{grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}
+  #parts:has(.part:only-child){grid-template-columns:1fr}
+  #parts-note span{display:none}
+  .controls:has(#band:not([hidden])) :is(#harmony-info,#structure,#notation-note){display:none}
+  body:has(#reader:not([hidden])) .brand{display:none}
+}
+@media(max-width:760px){
+  .reading-files svg{display:block}
+  .reading-files button,body:has(#reader:not([hidden])) #open{font-size:0;gap:0;width:35px;padding:0}
+  .top .reading{gap:6px}
+  body:has(#reader:not([hidden])) .top{height:55px;gap:5px}
+  .reading h2{font-size:1rem}
+  #song-meta{font-size:.72rem}
+  #back{padding:0 5px;gap:0}
+  #reader{padding-top:6px}
+  .controls{padding:8px;gap:6px}
+  #paper{margin:7px 0}
+  #now-key{gap:5px;max-width:calc(100% - 66px)}
+  #now-key:has(+button[hidden]){max-width:100%}
+  #harmony-info{gap:5px;padding-top:5px}
+  #section-strip .segment{padding:4px 7px 0;height:51px}
+  .section-density{transform:scaleY(.6);bottom:3px}
+  .structure-head{gap:5px}
+  #section-position{display:inline}
+  #edit-sections span{display:none}
+  #section-source{display:none}
+  #repeat-section svg{display:inline}
+  #practice-options{order:2}
+  #annotation-options{order:2}
+}
+@container(max-width:700px){
+  #fold span,.tools .tempo svg,#annotation-tools svg:first-child{display:none}
+  #notation{width:auto;order:0}
+  #notation button{padding-inline:7px}
+  .tools{gap:2px}
+  #track{width:20cqw}
+}
+@container(max-width:555px){
+  .transport{gap:4px}
+  #stop{width:22px}
+  .timeline{min-width:40px;margin:0 3px}
+  #speed,#practice-tools{font-size:.77rem;padding-inline:5px}
+  #play{padding-inline:10px}
+  #play-label{position:absolute;width:1px;height:1px;overflow:hidden}
+  #practice-tools svg{display:none}
+  #focus{width:30px}
+  #fold{padding-inline:6px}
+  .deck{gap:4px}
+  #track{flex:1;width:0}
+  #notation button{font-size:.76rem;padding:0 5px}
+  #annotation-tools svg:first-child,.tools .tempo svg{display:block}
+  #annotation-tools,.tools .tempo{font-size:0;padding:0;gap:0;width:31px;background:transparent}
+  #annotation-tools[aria-expanded=true],#annotation-tools.active,.tools .tempo:has(:checked){background:#ffede3;color:#ae3814}
+  #annotation-tools svg:last-child{display:none}
+  #reader-settings{width:29px}
+  .deck svg.lucide{height:16px;width:16px}
+  #reader .tools{margin:0}
+  #bar-number{min-width:0;padding-left:6px}
+  #now-key{font-size:.73rem}
+  #current-key{padding:2px 6px;font-size:.81rem}
+  #reader .controls{gap:5px}
+}
+@media(max-width:420px){
+  #reader{width:calc(100% - 12px)}
+  .structure-head{gap:3px}
+  #section-position{font-size:.7rem}
+  #section-strip .segment b{font-size:.77rem}
+  #now-key>span:first-child{display:none}
+  #reader .controls{border-radius:10px}
+  #paper{border-radius:9px}
+}
+@media(max-width:370px){
+  #duration{display:none}
+  #speed{padding-inline:2px}
+  #stop{width:19px}
+  .transport{gap:2px}
+  #reader .deck{gap:2px}
+  #notation button{padding-inline:3px;font-size:.71rem}
+  #annotation-tools,.tools .tempo,#reader-settings{width:26px}
+  .tools{gap:0}
+  #section-position{display:none}
+  .reading-files{gap:0}
+}
+@media(max-height:540px){
+  #controls{max-height:65dvh;overflow:auto;overscroll-behavior:contain}
+  #reader:not(.focused) #controls:has(#band:not([hidden]),#practice-options:not([hidden]),#annotation-options:not([hidden])){max-height:80dvh}
+}
