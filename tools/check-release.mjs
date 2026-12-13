@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {setTimeout as sleep} from 'node:timers/promises';
+import {fileURLToPath} from 'node:url';
+import {releaseTag} from './release-tag.mjs';
+const config=JSON.parse(readFileSync(new URL('../worker/wrangler.json',import.meta.url)));
+const {FRONTEND_ORIGIN:site,BACKEND_ORIGIN:publicApi,LAN_BACKEND_ORIGIN:lanApi}=config.vars;
+assert.equal(config.name,'riffroom');
+assert.equal(site,'https://bandable.example.com');
+assert.equal(new URL(publicApi).protocol,'https:');
+assert.equal(new URL(lanApi).protocol,'https:');
+assert.notEqual(lanApi,publicApi);
+const endpoints=[['/',publicApi],['/lan',lanApi]];
+const read=async path=>{
+  const res=await fetch(site+path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
+  assert.equal(res.status,200,path+' returned '+res.status);
+  return res;
+};
+async function verify(){
+  const tag=releaseTag(process.env);
+  const deployed=await (await read('/release.json?version='+tag)).json();
+  assert.equal(deployed.tag,tag);
+  await Promise.all(endpoints.map(async ([page,base])=>{
+    const html=await read(page);
+    assert.match(html.headers.get('content-type')||'',/text\/html/);
+    assert.match(await html.text(),/id="entry-name"/);
+    const cfg=await (await read('/api/config'+(page==='/'?'':'?backend=lan'))).json();
+    assert.equal(cfg.apiBase,base+'/api/v1');
+    assert.equal(cfg.mode,'direct');
+    assert.equal(cfg.apiVersion,1);
+    assert.equal(cfg.backend,page==='/'?undefined:'lan');
+  }));
+  const script=await (await read('/api.js')).text();
+  assert.match(script,/backend=lan/);
+}
+const dest=new URL('../dist/deploy/worker/',import.meta.url);
+const readBuild=file=>readFileSync(fileURLToPath(new URL(file,dest)));
+const release=JSON.parse(readBuild('wrangler.json'));
+if(process.env.CNB_EVENT==='tag_push'){
+  assert.equal(JSON.parse(readBuild('public/release.json')).tag,releaseTag(process.env));
+}
+assert.equal(release.name,config.name);
+assert.deepEqual(release.vars,config.vars);
+assert(!('routes' in release));
+assert(readBuild('public/lan.html').equals(readBuild('public/index.html')));
+assert(readBuild('public/api.js').equals(readFileSync(new URL('../web/api.js',import.meta.url))));
+if(process.argv.includes('--live')){
+  for(let attempt=1;attempt<=6;attempt++){
+    try{await verify();break;}
+    catch(error){if(attempt===6)throw error;await sleep(5000);}
+  }
+  console.log('Live public and LAN pages and discovery endpoints passed.');
+}else console.log('Worker package and entry points verified.');

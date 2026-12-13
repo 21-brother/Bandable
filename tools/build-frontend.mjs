@@ -1,12 +1,20 @@
 // Produce an isolated Workers project. No account data, API source or secrets.
-import {cpSync,copyFileSync,existsSync,mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
+import {cpSync,mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
 import {resolve,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomUUID} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
+import {releaseTag} from './release-tag.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
-const version=JSON.parse(readFileSync(resolve(root,'package.json'))).version;
-const dir=resolve(root,'dist', 'frontend-'+randomUUID());
+const ci=process.argv.includes('--ci');
+const tag=ci&&process.env.CNB_EVENT==='tag_push'?releaseTag(process.env):null;
+const version=tag?tag.slice(1):JSON.parse(readFileSync(resolve(root,'package.json'))).version;
+const dir=resolve(root,'dist',ci?'deploy':'frontend-'+randomUUID());
+if(ci){
+  mkdirSync(resolve(root,'dist'),{recursive:true});
+  // Fail on a stale output directory rather than uploading leftover files.
+  mkdirSync(dir);
+}
 const out=resolve(dir,'worker/public');
 const copy=(file,target)=>{
   mkdirSync(dirname(target),{recursive:true});
@@ -30,6 +38,16 @@ writeFileSync(resolve(dir,'package.json'),JSON.stringify({name:'riffroom-fronten
   scripts:{start:'node frontend.mjs',configure:'node worker/setup.mjs',verify:'wrangler deploy --dry-run --config worker/wrangler.json',deploy:'wrangler deploy --config worker/wrangler.json'},
   devDependencies:{wrangler:'4.173.1'}},null,2));
 writeFileSync(resolve(out,'_headers'),"/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: same-origin\n  Permissions-Policy: microphone=(self), camera=()\n  X-Frame-Options: DENY\n  Cache-Control: no-cache\n");
+if(ci){
+  // CI updates the existing Worker only. Zone routes are managed separately.
+  const path=resolve(dir,'worker/wrangler.json');
+  const config=JSON.parse(readFileSync(path));
+  delete config.routes;
+  if(tag)writeFileSync(resolve(out,'release.json'),JSON.stringify({tag}));
+  writeFileSync(path,JSON.stringify(config,null,2)+'\n');
+  console.log('Prepared',dir);
+  process.exit(0);
+}
 const zip=resolve(root,'dist','Riffroom-Frontend-'+version+'.zip');
 const proc=process.platform==='win32'?spawnSync('tar.exe',['-a','-cf',zip,'worker','package.json','frontend.mjs'],{cwd:dir,stdio:'inherit'}):
   spawnSync('zip',['-qr',zip,'worker','package.json','frontend.mjs'],{cwd:dir,stdio:'inherit'});

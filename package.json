@@ -7,7 +7,7 @@
     "start": "node frontend.mjs --local",
     "lan": "node frontend.mjs --local --lan",
     "lan:https": "node frontend.mjs --local --lan --https",
-    "test": "node test/band.mjs && node test/chords.mjs && node test/harmony.mjs && node test/transpose.mjs && node test/keys.mjs && node test/augnet.mjs && node test/annotations.mjs && node test/sections.mjs && node test/rooms.mjs && node test/live.mjs && node test/community.mjs && node test/gateway.mjs && node test/edition.mjs",
+    "test": "node test/band.mjs && node test/chords.mjs && node test/harmony.mjs && node test/transpose.mjs && node test/keys.mjs && node test/augnet.mjs && node test/annotations.mjs && node test/sections.mjs && node test/rooms.mjs && node test/live.mjs && node test/community.mjs && node test/gateway.mjs && node test/edition.mjs && node test/release.mjs",
     "api": "node api.mjs",
     "frontend": "node frontend.mjs",
     "build:frontend": "node tools/build-frontend.mjs"
