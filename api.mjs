@@ -29,11 +29,11 @@ export function createBackend({env=process.env,local=false,inviteHost='',lan=fal
       const address='http://'+req.socket.localAddress+':'+req.socket.localPort;
       res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
-      res.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>弦集后端</title>
+      res.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>乐队有谱后端</title>
         <style>body{margin:0;background:#f4f6fc;color:#182242;font:16px/1.7 system-ui,sans-serif}main{background:white;max-width:32rem;margin:10vh auto;padding:clamp(20px,6vw,48px);border-radius:24px;box-shadow:0 6px 32px #23345a0c}h1{font-size:24px;margin:8px 0 24px}b{color:#08765b}small{color:#596581}code{display:block;background:#eef1ff;color:#3544bd;padding:14px;border-radius:10px;user-select:all}a{color:#3544bd}p{font-size:15px}</style>
-        <main><small>弦集　/　Riffroom API　0.6.0</small><h1>后端服务运行中</h1>
+        <main><small>乐队有谱　/　RiffRoom API　0.6.0</small><h1>后端服务运行中</h1>
         <b>●　数据库已连接</b><p>当前连接的内网地址</p><code>${address}</code>
-        <p>${ready && origin?'<a href="'+origin+'/">打开弦集网页</a> · 已允许网页直连':'安装已完成。接入网页时，在应用设置中填写允许访问的网页 HTTPS 地址，保存后重启。'}</p>
+        <p>${ready && origin?'<a href="'+origin+'/">打开乐队有谱网页</a> · 已允许网页直连':'安装已完成。接入网页时，在应用设置中填写允许访问的网页 HTTPS 地址，保存后重启。'}</p>
         <small>请勿直接将服务端口暴露到公网。　<a href="/healthz">检查服务状态</a></small></main></html>`);
       return;
     }
@@ -52,7 +52,7 @@ export function createBackend({env=process.env,local=false,inviteHost='',lan=fal
       return res.end();
     }
     if(req.method!=='POST')return json(405,{error:'请求方式不支持'});
-    if(req.headers['x-riffroom']!=='1')return json(403,{error:'请从弦集网页进入'});
+    if(req.headers['x-riffroom']!=='1')return json(403,{error:'请从乐队有谱网页进入'});
     // Authentication remains in hub and room handlers. Never trust a client-supplied address.
     const path=req.url.slice('/api/v1'.length);
     return (path.startsWith('/hub/')?hub:rooms)(req,res,path);
@@ -63,5 +63,5 @@ export function createBackend({env=process.env,local=false,inviteHost='',lan=fal
 if(import.meta.main){
   const port=Number(process.env.RIFFROOM_PORT||18377);
   const host=process.argv.includes('--lan')?'0.0.0.0':'127.0.0.1';
-  createBackend().listen(port,host,()=>console.log('Riffroom API',host,port));
+  createBackend().listen(port,host,()=>console.log('RiffRoom API',host,port));
 }

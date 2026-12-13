@@ -56,6 +56,6 @@ async function serve(req,res){
 const handle=(req,res)=>serve(req,res).catch(()=>{if(!res.headersSent)res.writeHead(400);res.end();});
 const server=tls?createSecureServer({cert:readFileSync(process.env.RIFFROOM_CERT),key:readFileSync(process.env.RIFFROOM_KEY)},handle):createServer(handle);
 server.listen(port,lan?'0.0.0.0':'127.0.0.1',()=>{
-  console.log('Riffroom',(tls?'https':'http')+'://127.0.0.1:'+port+'/');
+  console.log('RiffRoom',(tls?'https':'http')+'://127.0.0.1:'+port+'/');
   if(lan)for(const ip of addresses)console.log('LAN '+(tls?'https':'http')+'://'+ip+':'+port+'/');
 });

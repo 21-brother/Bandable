@@ -34,7 +34,7 @@ export function mediaRoot(file,env){
         return !isAbsolute(rel)&&rel!=='..'&&!rel.startsWith('..'+sep);
       }catch{return false;}
     });
-    if(!allowed)throw Error('请在飞牛应用设置中为弦集授权所选目录的读写权限');
+    if(!allowed)throw Error('请在飞牛应用设置中为乐队有谱授权所选目录的读写权限');
     return join(real,'Riffroom');
   }
   if(env.RIFFROOM_LOCATION&&env.RIFFROOM_LOCATION!=='private')throw Error('未知存储位置');

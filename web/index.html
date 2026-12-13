@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>弦集 · Riffroom</title>
-  <link rel="icon" href="data:,">
+  <title>乐队有谱 · RiffRoom</title>
+  <meta name="description" content="乐队有谱（RiffRoom）支持在线找谱、本地读谱、分轨练习和远程合奏。和队友共享乐谱、标注与排练录音。">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='11' fill='%234357dc'/%3E%3Cpath d='M7 15v6m5.5-10v14M18 8v20m5.5-16v12M29 15v6' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/sections.css">
   <link rel="stylesheet" href="/layout.css">
@@ -20,7 +21,7 @@
 </head>
 <body>
 <header><div class="wrap top">
-  <a class="brand" href="/" aria-label="弦集首页"><span class="logo"><b></b><b></b><b></b><b></b><b></b></span>弦集</a>
+  <a class="brand" href="/" aria-label="乐队有谱首页"><span class="logo"><b></b><b></b><b></b><b></b><b></b></span>乐队有谱</a>
   <nav aria-label="曲库"><button id="online" aria-pressed="true"><i data-lucide="compass"></i>在线谱库</button><button id="mine" aria-pressed="false"><i data-lucide="library"></i>我的曲谱</button><button id="playlists" aria-pressed="false"><i data-lucide="list-music"></i>我的歌单</button><button id="space-open" aria-pressed="false"><i data-lucide="audio-lines"></i>乐队空间</button></nav>
   <div class="reading"><button id="back" title="返回曲库" aria-label="返回曲库"><i data-lucide="chevron-left"></i>返回</button>
   <div class="song-info"><h2 id="title"></h2><div id="song-meta"></div></div><div class="reading-files">
@@ -479,13 +480,14 @@
   </div>
 </dialog>
 <dialog id="about"><form method="dialog"><button aria-label="关闭"><i data-lucide="x"></i></button></form>
-<h2>弦集 · Riffroom</h2>
+<h2>乐队有谱 · RiffRoom</h2>
+<p>乐队曲谱与在线排练平台</p>
 <p>调性分析使用 <a href="https://github.com/napulen/AugmentedNet" target="_blank" rel="noopener">AugmentedNet</a> 的本地调性模型，© 2021 Néstor Nápoles López · <a href="/AugmentedNet-LICENSE.txt" target="_blank">MIT 许可</a>。</p>
 <p>本地谱保存在当前浏览器中。选择在线谱的下载按钮后，浏览器会保存原文件，并在“我的曲谱”中留一份副本。清除网站数据会移除副本。</p>
 <p>吉他练习为自制曲谱。钢琴谱取自 <a href="https://github.com/musetrainer/library" target="_blank" rel="noopener">MuseTrainer 公版曲库</a>。</p>
 <p>制谱与回放使用 alphaTab 1.9.0 © Daniel Kuschny · <a href="/alpha/LICENSE" target="_blank">MPL 2.0</a> · <a href="/alpha/dist/alphaTab.js" target="_blank">未压缩代码</a> · <a href="https://github.com/CoderLine/alphaTab/tree/v1.9.0" target="_blank" rel="noopener">源码</a>。<a href="/alpha/dist/soundfont/LICENSE" target="_blank">音色许可</a> · <a href="/alpha/dist/font/Bravura-OFL.txt" target="_blank">字体许可</a> · <a href="/icons/LICENSE" target="_blank">Lucide 图标许可</a></p></dialog>
 <dialog class="hub" id="account-box" aria-labelledby="account-title">
- <div class="pref-head"><h2 id="account-title">弦集账号</h2><button data-close aria-label="关闭"><i data-lucide="x"></i></button></div>
+ <div class="pref-head"><h2 id="account-title">乐队有谱账号</h2><button data-close aria-label="关闭"><i data-lucide="x"></i></button></div>
  <form id="account-form">
    <label>昵称<input id="account-name" autocomplete="username" required maxlength="24"></label>
    <label>密码<input id="account-password" type="password" required autocomplete="current-password" minlength="8" maxlength="128" placeholder="至少 8 个字符"></label>

@@ -29,7 +29,7 @@ for (const [i,key] of changes.entries()) {
     (i%4===3 ? ':16 (38 42) 48 45 41' : '(38 42) 42'));
 }
 const tex = [
-  '\\title "海岸公路" \\artist "Riffroom" \\tempo 102 .',
+  '\\title "海岸公路" \\artist "RiffRoom" \\tempo 102 .',
   '\\track "主音吉他" "Lead" \\instrument 27 '+lead.join(' | '),
   '\\track "和弦吉他" "Rhythm" \\instrument 25 '+rhythm.join(' | '),
   '\\track "贝斯" "Bass" \\instrument 33 \\tuning G2 D2 A1 E1 '+bass.join(' | '),

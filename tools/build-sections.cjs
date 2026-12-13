@@ -46,7 +46,7 @@ for (const [part,sequence] of [['intro','C G Am F'],['verse',verseChords],['hook
       ':8 (36 46) 42 (38 42) (36 42) (36 46) 42 '+(i===7?':16 38 48 45 41':'(38 42) 42'));
   }
 }
-const tex=['\\title "晴空列车" \\artist "弦集" \\tempo 120 .',
+const tex=['\\title "晴空列车" \\artist "乐队有谱" \\tempo 120 .',
   '\\track "主音吉他" "Lead" \\instrument 27 '+lead.join(' | '),
   '\\track "和弦吉他" "Rhythm" \\instrument 25 '+rhythm.join(' | '),
   '\\track "贝斯" "Bass" \\instrument 33 \\tuning G2 D2 A1 E1 '+bass.join(' | '),

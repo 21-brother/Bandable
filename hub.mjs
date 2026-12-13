@@ -96,7 +96,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
     try {
       const origin=publicOrigin||((req.socket.encrypted?'https://':'http://')+req.headers.host);
       const allowed=req.headers.origin===origin;
-      if(req.method!=='POST' || req.headers['x-riffroom']!=='1' || !allowed) fail(403,'请从弦集页面操作');
+      if(req.method!=='POST' || req.headers['x-riffroom']!=='1' || !allowed) fail(403,'请从乐队有谱页面操作');
       const secure=req.headers.origin.startsWith('https://');
       const action=path.slice(5);
       const raw=await read(req,action==='upload'?12*1024*1024:action==='stem'?16*1024*1024:action==='extra-save'?maxExtra+2048:32768);

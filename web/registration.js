@@ -67,7 +67,7 @@ export function registrationForm(request){
   }
   function mode(signup){
     clear();box.querySelector('.hub-error')?.remove();
-    el('account-title').textContent=signup?'注册弦集账号':'弦集账号';
+    el('account-title').textContent=signup?'注册乐队有谱账号':'乐队有谱账号';
     el('login').hidden=el('login').disabled=el('register').hidden=signup;
     el('back-login').hidden=submit.hidden=check.hidden=!signup;
     el('account-password').autocomplete=signup?'new-password':'current-password';

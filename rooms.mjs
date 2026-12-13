@@ -163,7 +163,7 @@ export function createRooms({turn=null,lan=false,inviteHost='',publicOrigin='',c
     try {
       const origin=publicOrigin||((req.socket?.encrypted?'https://':'http://')+req.headers.host);
       if(req.method!=='POST'||req.headers['x-riffroom']!=='1' ||
-          (req.headers.origin && req.headers.origin!==origin)) fail(403,'请从弦集页面进入排练室');
+          (req.headers.origin && req.headers.origin!==origin)) fail(403,'请从乐队有谱页面进入排练室');
       expire();
       if(path==='/rooms/info') return json({lan,inviteHost,publicOrigin,relay:!!turn});
       if(path==='/rooms/create') {

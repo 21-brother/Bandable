@@ -46,7 +46,7 @@ export async function apiFetch(path,options){
     return r;
   }catch(e){
     if(!options?.signal?.aborted)offline(lanEntry?'内网连接失败，请检查局域网连接和浏览器本地网络权限':'公网连接失败，请检查网络');
-    throw Error('无法连接弦集服务，请检查网络或重试',{cause:e});
+    throw Error('无法连接乐队有谱服务，请检查网络或重试',{cause:e});
   }
 }
 export function onReconnect(refresh){

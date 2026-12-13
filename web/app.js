@@ -18,11 +18,11 @@ import { createRehearsal } from './room.js';
 const el = id => document.getElementById(id);
 el('feature').querySelector('.art').innerHTML=coast;
 const library = [
-  ['coast','海岸公路','乐队合奏','Riffroom'],
-  ['train','晴空列车','乐队合奏','弦集'],
-  ['sunset','日落前奏','木吉他','Riffroom'],
-  ['tide','蓝色潮汐','电吉他','Riffroom'],
-  ['pine','松林小径','木吉他','Riffroom'],
+  ['coast','海岸公路','乐队合奏','RiffRoom'],
+  ['train','晴空列车','乐队合奏','乐队有谱'],
+  ['sunset','日落前奏','木吉他','RiffRoom'],
+  ['tide','蓝色潮汐','电吉他','RiffRoom'],
+  ['pine','松林小径','木吉他','RiffRoom'],
   ['Canon_in_D','D 大调卡农','钢琴','Johann Pachelbel'],
   ['Fur_Elise_Easy_Piano','致爱丽丝','钢琴','L. van Beethoven'],
   ['Erik_Satie_-_Gymnopedie_No.1','裸体歌舞曲第一号','钢琴','Erik Satie']
@@ -30,7 +30,7 @@ const library = [
   const original = instrument !== '钢琴';
   const ext = original ? 'gp' : 'mxl';
   return {id,title,instrument,author,index:id==='train'?6:index>1?index-2:index-1,ext,filename:title+'.'+ext,
-    source:original ? '弦集原创' : 'MuseTrainer',
+    source:original ? '乐队有谱原创' : 'MuseTrainer',
     url:original ? '/scores/'+id+'.gp' : 'https://musetrainer.github.io/library/scores/'+id+'.mxl'};
 });
 
@@ -68,6 +68,10 @@ async function store(action) {
 }
 async function syncLibrary() {
   saved = (await store(s => s.getAll())).filter(song=>formats.includes(song.ext)).sort((a,b) => b.time-a.time);
+  for(const song of saved){
+    const original=library.find(s=>s.ext==='gp' && s.id===song.id);
+    if(original)song.author=original.author;
+  }
   render();
 }
 function message(text) {
@@ -1053,7 +1057,10 @@ function mountScore(score,bytes,config,review,context) {
   const meta=el('song-meta');
   meta.textContent=[score.tempo && score.tempo+' BPM',first.timeSignatureNumerator+'/'+first.timeSignatureDenominator,
     score.masterBars.length+' 小节'].filter(Boolean).join('  ·  ');
-  if (score.artist || current.author) meta.prepend(textSpan((score.artist || current.author)+'  ·  '));
+  // Keep the original GP bytes stable for existing score fingerprints.
+  const original=library.find(s=>s.ext==='gp' && s.id===(current.songId??current.id));
+  const artist=original?.author || score.artist || current.author;
+  if (artist) meta.prepend(textSpan(artist+'  ·  '));
   const names=score.tracks.map((t,i)=>t.name || '声部 '+(i+1));
   const choices=names.map((name,i)=>new Option(name,i));
   if (names.length>1) choices.push(new Option('乐队总谱',-1));

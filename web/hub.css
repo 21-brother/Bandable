@@ -48,8 +48,8 @@ body:has(#reader:not([hidden])) #account{display:none}
 .recorded svg{width:15px}
 #parts .part .performer:not([hidden]){display:block;font-size:.76rem;white-space:normal;overflow-wrap:anywhere;background:var(--wash);padding:5px 7px;border-radius:7px;color:#32467d}
 #route-label{display:block;font-size:.76rem;color:var(--muted);margin:6px 0}
-@media(max-width:1160px){.top{gap:16px}nav{gap:14px}#account span{display:none}}
-@media(max-width:960px){
+@media(max-width:1240px){.top{gap:16px}nav{gap:14px}#account span{display:none}}
+@media(max-width:1020px){
  body:has(#reader[hidden]) .top{height:auto;flex-wrap:wrap;padding-top:10px}
  nav{order:3;width:100%;height:46px;gap:14px}
  #hot-list .hot-card{min-width:202px}
@@ -66,7 +66,7 @@ body:has(#reader:not([hidden])) #account{display:none}
  .hub button{font-size:.81rem;padding-inline:10px}
 }
 @media(max-width:440px){nav svg.lucide{display:none}body:has(#reader[hidden]) #rooms span{display:none}}
-@media(max-width:350px){body:has(#reader[hidden]) #open{font-size:0;padding-inline:7px;gap:0}}
+@media(max-width:385px){body:has(#reader[hidden]) #open{font-size:0;padding-inline:7px;gap:0}}
 #record-box #persist-row{display:flex;align-items:center;color:var(--muted);font-weight:500}
 #record-box #record-persist{width:auto;margin:0}
 #team-bar #team-hint{cursor:help}

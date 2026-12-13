@@ -31,7 +31,7 @@ def logo(d):
 def metadata(d,platform,version):
     write(d/'manifest',f"""appname=riffroom
 version={version}
-display_name=弦集后端 Riffroom API
+display_name=乐队有谱后端 RiffRoom API
 desc=账号、歌单、乐队及排练室 API。独立部署前端后，在设置中填写允许访问的网页地址。
 platform={platform}
 source=thirdparty
@@ -55,9 +55,9 @@ disable_authorization_path=false""")
         dict(type='text',field='wizard_folder',label='自定义父目录（仅自定义时填写）'),
         dict(type='tips',helpText='自定义时填写已存在的绝对路径，并在应用权限中授权读写。将在其下建立 Riffroom 子目录。目录未授权时启动会中止。已有媒体目录请先停服并完整复制，包含隐藏文件。')])
     for action in ('install','upgrade'):write(d/'wizard'/action,[storage])
-    write(d/'app/ui/config',{'.url':{'riffroom.Application':dict(title='弦集后端',icon='images/icon_{0}.png',
+    write(d/'app/ui/config',{'.url':{'riffroom.Application':dict(title='乐队有谱后端',icon='images/icon_{0}.png',
           type='url',protocol='http',port='18377',url='/',allUsers=True)}})
-    write(d/'wizard/config',[dict(stepTitle='弦集连接设置',items=[
+    write(d/'wizard/config',[dict(stepTitle='乐队有谱连接设置',items=[
         dict(type='tips',helpText='可先留空。启动后点击应用图标查看后端状态，接入时再填写网页允许访问的网页地址并重启。'),
         dict(type='text',field='wizard_frontend',label='网页地址（填 https://bandable.example.com）',
              rules=[dict(pattern=r'^(https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?|)$',message='请输入 HTTPS 域名和可选端口，不含路径')]),
