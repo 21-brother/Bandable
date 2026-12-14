@@ -7,12 +7,99 @@ function node(tag,text,style){
   if(style)n.className=style;
   return n;
 }
-export function catalogAdmin({request,button,open,run,saveFile,updated}){
+export function catalogAdmin({request,button,open,run,saveFile,updated,preview}){
   const box=el('catalog-box'),form=el('entry-form'),fields=form.elements,search=el('catalog-search');
   const rows=el('catalog-items'),nav=el('catalog-nav'),notice=el('catalog-notice');
   const batch=el('batch-form'),all=el('catalog-all'),selected=new Map(),tabs=el('catalog-states').children;
   let account=null,current=null,generation=0,offset=0,page=[],state='',mode='',params={},epoch=0;
   let musicEnabled=false,inspection=0,splitStates=false;
+  const pageSize=el('catalog-limit'),selectFilter=el('catalog-select-filter');
+  const jobBox=el('catalog-job'),meter=el('job-meter'),stop=el('job-stop');
+  const actions={live:'批量上架',unlisted:'批量下架',trash:'移入回收站',restore:'恢复曲谱',edit:'批量编辑',accept:'采用评级建议',rate:'加入重评队列'};
+  let totalMatches=0,scope=null,bulkEnabled=false,job=null,jobTimer,jobGeneration=0,selecting=false;
+  const number=n=>n.toLocaleString('zh-CN');
+  function clearSelection(){
+    selected.clear();scope=null;
+  }
+  function describe(){
+    const filters=[...tabs].filter(t=>t.dataset.state===state&&state).map(t=>t.textContent.split(' ')[0]);
+    for(const [k,v] of Object.entries(params)){
+      if(k==='sort')continue;
+      const field=search.elements.namedItem(k);
+      filters.push(field?.selectedOptions?.[0]?.textContent||(k==='source'?'来源 ':'搜索 ')+v);
+    }
+    return filters.join(' · ')||'整个在线谱库';
+  }
+  function stopTracking(){clearTimeout(jobTimer);jobGeneration++;}
+  function showJob(next){
+    stopTracking();
+    job=next;
+    jobBox.hidden=!job;
+    if(!job)return;
+    const {id,mode,total,done,changed,skipped,conflicts,failed,examples,running,reason}=job;
+    el('job-label').textContent=actions[mode]+(running?' · 进行中':reason?' · 已停止':' · 已完成');
+    meter.hidden=!running;meter.max=total;meter.value=done;
+    el('job-count').textContent=number(done)+' / '+number(total)+'　'+(mode==='rate'?'已入队 ':'已修改 ')+number(changed)+
+      (skipped?'　跳过 '+number(skipped):'')+(conflicts?'　已变化 '+number(conflicts):'')+(failed?'　失败 '+number(failed):'');
+    el('job-note').textContent=running?'关闭窗口后继续处理。停止任务会保留已完成的修改。':
+      [reason,conflicts?'已跳过处理期间发生变化的曲谱。':'',...examples].filter(Boolean).join(' ');
+    stop.hidden=!running;
+    if(!running||!box.open)return;
+    const token=jobGeneration;
+    async function poll(){
+      try{
+        const result=await request('catalog-bulk',{op:'status',account});
+        if(token!==jobGeneration||!box.open)return;
+        if(result.job?.id!==id)return load(offset,'任务状态已变化，请核对曲库。');
+        showJob(result.job);
+        if(!result.job.running)await saved('');
+      }catch{
+        if(token!==jobGeneration||!box.open)return;
+        el('job-note').textContent='暂时无法获取进度，正在重试…';
+        jobTimer=setTimeout(poll,3000);
+      }
+    }
+    jobTimer=setTimeout(poll,900);
+  }
+  stop.onclick=run(async()=>{
+    if(!job?.running||!confirm('停止剩余操作？已经提交的修改会保留。'))return;
+    const token=job.id;
+    const result=await request('catalog-bulk',{op:'cancel',account,id:token});
+    if(job?.id!==token)return;
+    showJob(result.job);await saved('');
+  });
+  async function launch(mode,items,patch){
+    const session=epoch;
+    const body=scope?{token:scope.token}:{items};
+    let result;
+    try{
+      result=await request('catalog-bulk',{op:'start',account,mode,patch,confirmed:true,...body});
+    }catch(e){
+      if(!e.rejected&&session===epoch){
+        if(el('batch-box').open)el('batch-box').close();
+        clearSelection();
+        await load(offset,'提交结果暂未确认，请先查看任务进度，避免重复提交。');
+        return;
+      }
+      throw e;
+    }
+    if(session!==epoch)return;
+    if(el('batch-box').open)el('batch-box').close();
+    clearSelection();showJob(result.job);syncSelection();message();
+  }
+  selectFilter.onclick=run(async()=>{
+    if(!totalMatches||job?.running||selecting)return;
+    const id=generation;
+    selecting=true;syncSelection();message('正在确认筛选范围…');
+    try{
+      const snapshot=await request('catalog-bulk',{op:'select',account,filters:{...params,state},total:totalMatches});
+      if(id!==generation||!box.open)return;
+      selected.clear();scope={...snapshot,description:describe()};
+      message('已选中「'+scope.description+'」全部 '+number(scope.total)+' 份。更改筛选条件会取消选择。');
+    }catch(e){if(id===generation)message(e.message);}
+    finally{selecting=false;syncSelection();}
+  });
+  pageSize.onchange=()=>load(0);
   const profiles=workEditor({request,open,account:()=>account,saved});
   el('catalog-work').onclick=()=>profiles.edit([...selected.values()],musicEnabled);
   let sourceRequest=null,sourceKey='',timer;
@@ -37,15 +124,14 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
   function ratingActions(){
     const items=[...selected.values()];
     el('rate-selection').hidden=!ratingStatus;
-    el('rate-selection').disabled=!!ratingStatus?.running||!items.some(eligible);
-    const count=items.filter(suggested).length;
+    el('rate-selection').disabled=!!ratingStatus?.running||!(scope?scope.eligible:items.some(eligible));
+    const count=scope?.suggested??items.filter(suggested).length;
     el('accept-ratings').hidden=!count;
     el('accept-ratings').disabled=!!ratingStatus?.running;
     el('accept-ratings').textContent='采用建议 · '+count;
-    for(const button of rows.querySelectorAll('.rate-one'))button.disabled=!!ratingStatus?.running;
+    for(const button of rows.querySelectorAll('.rate-one'))button.disabled=!!ratingStatus?.running||!!job?.running||!!scope;
   }
   function stopPoll(){pollId++;clearTimeout(pollTimer);}
-  box.addEventListener('close',stopPoll);
   function showRating(s){
     stopPoll();
     ratingStatus=s;
@@ -70,7 +156,7 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
         showRating(next);
         if(!next.running){
           sourceRequest=null;
-          if(!selected.size)await load(offset);
+          if(!selected.size&&!scope)await load(offset);
           else message('评级完成。请刷新并重新选择需要操作的曲谱。');
           if(next.changed)await updated();
         }
@@ -79,20 +165,27 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
       }
     },1200);
   }
-  async function regrade(items){
-    const session=epoch,scope=items?'selected':'all';
+  async function regrade(items,selection=false){
+    const session=epoch;
     const targets=items?.filter(eligible).map(({id,revision})=>({id,revision}));
     if(!items&&!confirm('重新评估回收站以外的全部曲谱？人工锁定、PDF 和回收站将跳过。历史评级只生成建议。'))return;
-    const status=await request('catalog-regrade',{account,scope,items:targets,confirmed:!items});
+    if(selection&&(scope||targets.length>100)){
+      const n=scope?.eligible??targets.length;
+      if(confirm('将 '+number(n)+' 份可评级曲谱加入重评队列？人工锁定、PDF 和回收站曲谱将跳过。'))await launch('rate',targets);
+      return;
+    }
+    const status=await request('catalog-regrade',{account,scope:items?'selected':'all',items:targets,confirmed:!items});
     if(session!==epoch||!box.open)return;
-    selected.clear();syncSelection();message();showRating(status);
+    clearSelection();syncSelection();message();showRating(status);
   }
   el('rate-all').onclick=run(()=>regrade());
-  el('rate-selection').onclick=run(()=>regrade([...selected.values()]));
+  el('rate-selection').onclick=run(()=>regrade([...selected.values()],true));
   el('accept-ratings').onclick=run(async()=>{
     const session=epoch;
     const items=[...selected.values()].filter(suggested).map(({id,revision,rating})=>({id,revision,suggestion:rating.suggestion}));
-    if(!items.length||!confirm('将这 '+items.length+' 份历史评级替换为建议值，并改为自动评级？旧版未记录来源，请先确认没有需要保留的人工评级。'))return;
+    const count=scope?.suggested??items.length;
+    if(!count||!confirm('将这 '+number(count)+' 份历史评级替换为建议值，并改为自动评级？旧版未记录来源，请先确认没有需要保留的人工评级。'))return;
+    if(scope||items.length>100)return launch('accept',items);
     await request('catalog-accept-ratings',{account,items,confirmed:true});
     if(session===epoch)await saved('已采用 '+items.length+' 份建议，后续按算法版本自动更新');
   });
@@ -166,24 +259,45 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
   }
   function syncSelection(){
     ratingActions();
-    const n=selected.size,here=page.filter(s=>selected.has(s.id)).length;
-    all.disabled=!page.length;
+    const busy=!!job?.running||selecting;
+    const n=scope?.total??selected.size,here=scope?page.length:page.filter(s=>selected.has(s.id)).length;
+    selectFilter.hidden=!bulkEnabled||!!scope||!totalMatches;
+    selectFilter.textContent=selecting?'正在选择…':'全选筛选结果 · '+number(totalMatches);
+    selectFilter.disabled=busy||!page.length;
+    all.disabled=!page.length||!!scope||busy;
+    el('catalog-selection').inert=busy;
+    el('rate-all').disabled=busy||!!ratingStatus?.running;
     all.checked=!!here&&here===page.length;all.indeterminate=!!here&&here<page.length;
     el('catalog-selection').hidden=!n;
-    el('catalog-count').textContent='已选 '+n+' 份';
+    el('catalog-count').textContent=(scope?'已跨页全选 ':'已选 ')+number(n)+' 份';
     const items=[...selected.values()],bin=items.some(x=>x.state==='trash');
     for(const key of ['work','batch','live','draft','trash'])el('catalog-'+key).disabled=bin;
     el('catalog-live').disabled=bin||!items.some(r=>!r.active);
     el('catalog-draft').disabled=bin||!items.some(r=>r.active);
     el('catalog-restore').hidden=!bin;
     el('catalog-restore').disabled=el('catalog-delete').disabled=!n||items.some(x=>x.state!=='trash');
+    if(scope){
+      const usable=scope.total-scope.trash;
+      el('catalog-batch').disabled=el('catalog-trash').disabled=!usable;
+      el('catalog-live').disabled=usable===scope.live;
+      el('catalog-draft').disabled=!scope.live;
+      el('catalog-restore').hidden=!scope.trash;
+      el('catalog-restore').disabled=!scope.trash;
+    }
+    for(const id of ['catalog-work','catalog-delete']){
+      const b=el(id);
+      b.disabled||=!!scope||n>100;
+      b.title=scope||n>100?'请手动勾选最多 100 份，逐项核对后操作。':'';
+    }
     for(const input of rows.querySelectorAll('input')){
-      input.checked=selected.has(input.value);
+      input.disabled=!!scope||busy;
+      input.checked=!!scope||selected.has(input.value);
       input.closest('.catalog-line').classList.toggle('picked',input.checked);
     }
   }
   function select(items,checked){
-    if(checked&&selected.size+items.filter(r=>!selected.has(r.id)).length>100)message('最多选择 100 首，请分批处理。');
+    const cap=bulkEnabled?300:100;
+    if(checked&&selected.size+items.filter(r=>!selected.has(r.id)).length>cap)message(bulkEnabled?'手动勾选最多 300 份。可直接选择全部筛选结果。':'当前后端每次最多选择 100 份。');
     else{
       message();
       for(const item of items)if(checked)selected.set(item.id,item);else selected.delete(item.id);
@@ -191,14 +305,53 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
     syncSelection();
   }
   all.onchange=()=>select(page,all.checked);
-  el('catalog-clear').onclick=()=>{selected.clear();message();syncSelection();};
+  el('catalog-clear').onclick=()=>{clearSelection();message();syncSelection();};
+  let suspended=false,opening=false;
+  async function inspect(item,trigger){
+    if(!account||opening||item.state==='trash')return;
+    const id=generation,owner=epoch,admin=el('admin-box'),nested=admin.open;
+    const body=el('catalog-body'),top=body.scrollTop,outer=box.scrollTop;
+    const active=()=>owner===epoch&&id===generation;
+    const restore=()=>{
+      if(!active()||!suspended)return;
+      suspended=false;
+      if(nested&&!admin.open)open('admin-box');
+      if(!box.open)open('catalog-box');
+      showJob(job);showRating(ratingStatus);
+      syncSelection();
+      trigger.focus({preventScroll:true});
+      box.scrollTop=outer;
+      body.scrollTop=top;
+    };
+    opening=true;
+    message('正在打开《'+item.title+'》…');
+    try{
+      await preview(item,{
+        enter(){
+          if(!active()||!box.open||!box.matches(':modal')||document.querySelector('dialog[open]:not(#catalog-box):not(#admin-box)'))return false;
+          suspended=true;
+          stopTracking();stopPoll();message();
+          box.close();
+          if(nested)admin.close();
+          return true;
+        },
+        restore
+      });
+    }catch(e){
+      restore();
+      if(active()&&box.open)message(e.message);
+    }finally{
+      opening=false;
+      if(active()&&box.open&&notice.textContent.startsWith('正在打开《'))message();
+    }
+  }
   function row(item){
     const line=node('div',null,'catalog-line');
     const input=node('input');input.type='checkbox';input.value=item.id;
     input.setAttribute('aria-label','选择 '+item.title);
     input.onchange=()=>select([item],input.checked);
-    const title=button(item.title,()=>edit(item));
-    title.className='catalog-name';title.title=item.title;
+    const title=button(item.title,()=>inspect(item,title));
+    title.className='catalog-name';title.title=item.state==='trash'?'请先恢复曲谱':'查看曲谱 · '+item.title;
     const name=node('div',null,'catalog-main');
     name.append(title,node('small',item.author+' · '+item.ext.toUpperCase()+(item.tracks?' · '+item.tracks+' 轨':'')));
     if(item.work){
@@ -246,7 +399,12 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
       line.classList.add('withdrawn');
       for(const b of name.querySelectorAll('button'))b.disabled=true;
       ops.append(node('small','勾选后恢复'));
-    }else ops.append(button('编辑',()=>edit(item)),download);
+    }else{
+      const view=button('查看',()=>inspect(item,view));
+      view.className='catalog-view';
+      view.setAttribute('aria-label','查看曲谱 · '+item.title);
+      ops.append(view,button('编辑',()=>edit(item)),download);
+    }
     if(eligible(item)){
       const again=button('重评',()=>regrade([item]));
       again.className='rate-one';again.disabled=!!ratingStatus?.running;
@@ -259,14 +417,19 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
   async function load(start=0,success=''){
     if(!account||!box.open)return;
     stopPoll();
-    const id=++generation,limit=params.rating==='legacy'?100:20;
+    const id=++generation,limit=Number(pageSize.value);
+    totalMatches=0;
     rows.replaceChildren();nav.replaceChildren();page=[];syncSelection();
     el('catalog-total').textContent='正在查询…';message();
     for(const tab of tabs)tab.setAttribute('aria-pressed',tab.dataset.state===state);
     try{
-      const {items,total,stats,canDelete,ratingStatus:progressState,musicEnabled:enabled}=await request('catalog-admin',{...params,state,offset:start,limit,stats:true});
+      const {items,total,stats,canDelete,ratingStatus:progressState,musicEnabled:enabled,bulkEnabled:supported,bulkJob}=await request('catalog-admin',{...params,state,offset:start,limit,stats:true});
       if(id!==generation)return;
-      showRating(progressState);
+      bulkEnabled=!!supported;
+      pageSize.options[2].disabled=!bulkEnabled;
+      totalMatches=total;
+      if(bulkJob?.running)clearSelection();
+      showJob(bulkJob);showRating(progressState);
       batch.elements.difficulty.options[1].textContent=progressState?'改用自动评级':'待评估';
       musicEnabled=!!enabled;
       el('catalog-delete').hidden=!canDelete;
@@ -285,7 +448,15 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
         tab.querySelector('b').textContent=stats[key||'total']??'';
       }
       el('catalog-total').textContent='共 '+total+' 份';
-      for(const item of items)rows.append(row(item));
+      const fragment=document.createDocumentFragment();
+      for(let i=0;i<items.length;i++){
+        fragment.append(row(items[i]));
+        if(i%40===39){
+          await new Promise(resolve=>setTimeout(resolve,0));
+          if(id!==generation)return;
+        }
+      }
+      rows.append(fragment);
       if(!total)rows.append(node('p',stats.total?'没有匹配的曲谱，请重置或调整筛选条件。':'曲库为空，可新增曲谱或批量导入原谱。'));
       syncSelection();
       el('catalog-body').scrollTop=0;
@@ -298,7 +469,7 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
     }
   }
   function query(){
-    clearTimeout(timer);selected.clear();
+    clearTimeout(timer);clearSelection();
     params=Object.fromEntries([...new FormData(search)].map(([k,v])=>[k,v.trim()]).filter(([,v])=>v));
     if('difficulty' in params)params.difficulty=Number(params.difficulty);
     return load();
@@ -313,14 +484,14 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
   search.oninput=e=>{
     if(e.target.tagName!=='INPUT')return;
     clearTimeout(timer);
-    generation++;page=[];selected.clear();syncSelection();
+    generation++;page=[];totalMatches=0;clearSelection();syncSelection();
     rows.replaceChildren();nav.replaceChildren();message();
     el('catalog-total').textContent='等待查询…';
     if(!e.isComposing)timer=setTimeout(query,350);
   };
   el('catalog-reset').onclick=reset;
   el('catalog-refresh').onclick=query;
-  el('manage-scores').onclick=el('catalog-manage').onclick=()=>{open('catalog-box');reset();};
+  el('manage-scores').onclick=el('catalog-manage').onclick=()=>{suspended=false;open('catalog-box');reset();};
   el('catalog-add').onclick=()=>edit(null);
   const picker=el('picks-box'),pickSearch=el('pick-query'),pickSave=el('pick-save');
   const note=el('pick-note'),limitPicks=9;
@@ -399,9 +570,12 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
     }catch(e){if(owner===account)note.textContent=e.message;}
     finally{writing=false;pickSave.disabled=false;picker.querySelector('.pick-editor').inert=false;}
   };
-  box.onclose=()=>{clearTimeout(timer);generation++;selected.clear();page=[];rows.replaceChildren();};
+  box.onclose=()=>{
+    if(box.open||suspended)return;
+    stopPoll();stopTracking();clearTimeout(timer);generation++;clearSelection();page=[];rows.replaceChildren();
+  };
   async function saved(text,resetFilters=false){
-    selected.clear();sourceRequest=null;
+    clearSelection();sourceRequest=null;
     if(resetFilters){search.reset();params={};state='';offset=0;}
     try{await Promise.all([load(offset,text),updated()]);}
     catch{
@@ -418,12 +592,25 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
     mode=kind;
     const token=++inspection;
     const items=targets();
-    if(!items.length)return;
+    if(!items.length&&!scope)return;
+    if(scope&&['edit','live','draft','restore','trash'].indexOf(kind)<0)return;
     batch.reset();error(batch);delete batch.dataset.impact;
     const editing=mode==='edit',publish=mode==='live',deleting=mode==='delete';
     const trash=mode==='trash',restore=mode==='restore';
     const submit=batch.querySelector('button');
+    const summary=el('batch-scope');
+    summary.hidden=!scope;
+    el('batch-summary').parentElement.hidden=!!scope;
     submit.disabled=deleting;
+    if(scope){
+      const {total,trash:bin,live,incomplete}=scope;
+      const count=publish?total-bin-live-incomplete:restore?bin:mode==='draft'?live:total-bin;
+      const skip=total-count;
+      summary.textContent='范围 · '+scope.description+'（共 '+number(total)+' 份）。将处理 '+number(count)+' 份。'+
+        (skip?'跳过 '+number(skip)+' 份。':'')+(publish&&incomplete?'其中 '+number(incomplete)+' 份需先补齐作者或来源。':'')+
+        '仅处理全选时匹配的曲谱，之后新增或修改的会跳过。';
+      submit.disabled=!count;
+    }
     el('batch-heading').textContent=trash?'移入回收站':restore?'从回收站恢复':deleting?'永久删除曲谱':editing?'批量编辑':publish?'批量上架':'批量下架';
     el('batch-fields').hidden=!editing;
     el('batch-summary').textContent=(deleting?'将永久删除 ':'将修改 ')+items.length+' 首 · 查看曲目';
@@ -485,6 +672,10 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
     }else if(mode==='restore')patch.state=splitStates?'restore':'draft';
     else patch.state=mode==='draft'&&splitStates?'unlisted':mode;
     try{
+      if(!deleting&&(scope||items.length>100)){
+        await launch(mode==='draft'?'unlisted':mode,items,mode==='edit'?patch:undefined);
+        return;
+      }
       const confirmed=batch.elements.confirmed.checked;
       const {changed}=deleting?await request('catalog-delete',{account,items,preview:false,confirmed,impactKey:batch.dataset.impact}):
         await request('catalog-batch',{account,items,patch,confirmed});
@@ -522,10 +713,10 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
     }catch(e){if(session===epoch)error(form,e.message);}
   });
   function clear(){
-    stopPoll();ratingStatus=null;progress.hidden=true;
-    epoch++;generation++;current=sourceRequest=null;
+    stopPoll();stopTracking();job=null;jobBox.hidden=true;totalMatches=0;ratingStatus=null;progress.hidden=true;
+    suspended=false;epoch++;generation++;current=sourceRequest=null;
     clearTimeout(timer);clearImport();profiles.clear();
-    selected.clear();page=[];params={};sourceKey='';
+    clearSelection();page=[];params={};sourceKey='';
     rows.replaceChildren();nav.replaceChildren();el('batch-titles').replaceChildren();
     message();error(batch);error(form);
     form.reset();search.reset();batch.reset();

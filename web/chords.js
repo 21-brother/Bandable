@@ -90,7 +90,7 @@ export function colorFor(name,palette) {
   return hue;
 }
 
-function positionAt(bar,tick,duration) {
+export function positionAt(bar,tick,duration) {
   const {x,w}=bar.lineAlignedBounds;
   if (!tick) return x;
   if (tick>=duration) return x+w;

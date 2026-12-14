@@ -62,7 +62,7 @@ console.log('Section detection, transposed melodies, beat density, written marks
 {
   const elements=new Map();
   const element=()=>({
-    classList:{toggle(){}},style:{setProperty(){}},setAttribute(){},removeAttribute(){},close(){},
+    classList:{toggle(){}},style:{setProperty(){}},setAttribute(){},hasAttribute(name){return !!this[name];},removeAttribute(){},close(){},
     append(){},replaceChildren(...children){this.children=children;},
     querySelector(){return this.caption??={};}
   });
@@ -105,6 +105,13 @@ console.log('Section detection, transposed melodies, beat density, written marks
   get('repeat-section').onclick();
   assert.deepEqual(changes.at(-1),[36,40]);
   click(1);assert.equal(get('loop').checked,false);assert.equal(jumps.at(-1),4);
+  get('loop').checked=true;
+  get('loop')['data-exact']=true;
+  get('loop-from').value=1;get('loop-to').value=52;
+  parts.syncLoop(true);
+  assert.match(get('selection-summary').textContent,/选区循环/);
+  get('whole-song').onclick();
+  assert.deepEqual(changes.at(-1),[0,52]);
   parts.dispose();
   delete globalThis.document;delete globalThis.cancelAnimationFrame;
 }

@@ -27,7 +27,11 @@ function transport(data,now) {
     ![.5,.75,1,1.25,1.5].includes(speed)||!Number.isInteger(shift)||Math.abs(shift)>12||
     (loop!==null && (!Array.isArray(loop)||loop.length!==2||!loop.every(Number.isSafeInteger)||
       loop[0]<1||loop[1]<loop[0]||loop[1]>100000))) fail(400,'播放参数无效');
-  return {time,tick,speed,shift,loop,playing:playing===true,at:now};
+  const {loopTicks}=data;
+  if(loopTicks!==undefined&&(!loop||!Array.isArray(loopTicks)||loopTicks.length!==2||
+    !loopTicks.every(Number.isSafeInteger)||loopTicks[0]<0||loopTicks[0]>=loopTicks[1]||
+    loopTicks[1]>2147483647))fail(400,'循环选区无效');
+  return {time,tick,speed,shift,loop,...(loopTicks?{loopTicks}:{}),playing:playing===true,at:now};
 }
 
 function leaveCheck(room,m) {

@@ -152,7 +152,7 @@
 
 #account-menu{position:fixed;z-index:110;box-sizing:border-box;width:min(226px,calc(100vw - 20px));max-height:calc(100dvh - 92px);overflow:auto;background:white;color:#1f2c4e;border:1px solid var(--line);border-radius:16px;padding:7px;box-shadow:0 12px 40px #13255621,0 3px 8px #1427630b}
 #account-menu .account-summary{display:flex;align-items:center;gap:11px;padding:9px 10px 13px;margin-bottom:5px;border-bottom:1px solid var(--line)}
-#account-menu b{flex:none;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(145deg,#8793ff,#4b50d6 72%);color:white;font-size:1rem}
+#account-menu .account-summary>b{flex:none;width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(145deg,#8793ff,#4b50d6 72%);color:white;font-size:1rem}
 #account-menu .account-summary div{min-width:0}
 #account-menu strong,#account-menu small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #account-menu strong{font-size:.95rem}
@@ -188,3 +188,19 @@ body:has(#reader:not([hidden])) #bell{display:none}
 .news-row time{font-size:.73rem;font-weight:400;color:var(--muted);margin-left:auto;order:1}
 .news-row>span>span{font-size:.83rem;display:block;overflow-wrap:anywhere;line-height:1.6;margin-top:4px}
 @media(max-width:680px){#bell{width:28px}#news-box{padding:14px}#news-tools button{padding:0 6px;font-size:.8rem}}
+
+#news-tools{flex-wrap:wrap}
+#news-box .news-row.system strong{overflow-wrap:anywhere}
+#news-box .news-row.system time{flex:none}
+.news-row.system>span>span,:is(#release-note,#startup-note) p{white-space:pre-wrap;overflow-wrap:anywhere}
+.news-row.system svg{background:#fff0d6;color:#995606}
+:is(#release-note,#startup-note),#bulletin-box{width:min(490px,94vw);max-height:88dvh;overflow:auto;color:#1c294f}
+:is(#release-note,#startup-note) strong{color:var(--deep);font-size:.88rem}
+:is(#release-note,#startup-note) h2{font-size:1.36rem;overflow-wrap:anywhere;margin:15px 0 8px}
+:is(#release-note,#startup-note) p{line-height:1.8;color:#475577;margin:0 0 24px}
+:is(#release-note,#startup-note) button.primary{width:100%}
+#bulletin-hint,#bulletin-status{color:var(--muted);line-height:1.6;font-size:.86rem}
+#bulletin-list article{display:flex;align-items:center;gap:6px;padding:12px 0;border-top:1px solid #e6ebf6}
+#bulletin-list strong{flex:1;overflow-wrap:anywhere;font-size:.88rem}
+#bulletin-list button{padding:6px;color:var(--deep)}
+#bulletin-list button:last-child{color:#b43a47}

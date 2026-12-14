@@ -1,3 +1,4 @@
+import {createBrush} from './brush.js';
 import {maxExtra,validateExtra} from './edition.js';
 import {keyName} from './keys.js';
 import {parseLabel} from './chords.js';
@@ -7,7 +8,7 @@ const at=(list,i)=>list.findLast(item=>item.start<=i);
 function replace(list,start,item){
   const idx=list.findIndex(x=>x.start===start);
   if(idx>=0)list.splice(idx,1);
-  if(item)list.push({...item,start});
+  if(item)list.push({start,...item});
   list.sort((a,b)=>a.start-b.start);
 }
 function field(label,value){
@@ -16,9 +17,10 @@ function field(label,value){
   input.value=value;
   return input;
 }
-export function reviewEditor({start,commit,reset}){
+export function reviewEditor({start,commit,reset,editions,apply}){
   const dialog=el('box'),rows=el('chords'),key=el('key'),section=el('section');
-  let ctx,data,i,unit,busy=false;
+  let ctx,data,i,unit,brush,baseline,busy=false;
+  const fingerprint=()=>JSON.stringify(data,(k,v)=>['inferred','kind'].includes(k)?undefined:v);
   const problem=message=>{el('error').textContent=message;};
   const partRows=document.getElementById('section-rows');
   let editingParts=false,original=[];
@@ -60,7 +62,14 @@ export function reviewEditor({start,commit,reset}){
       el('parts-tab').setAttribute('aria-pressed',parts);
       el('bars-tab').setAttribute('aria-pressed',!parts);
       el('parts').hidden=!parts;el('bars').hidden=parts;
-      if(parts)fill(data.sections);else display(i);
+      if(parts)fill(data.sections);
+      else{
+        display(i);
+        if(!brush){
+          brush=createBrush(ctx,{read,display,problem});
+          brush.mount();
+        }
+      }
     }catch(e){problem(e.message);}
   }
   el('parts-tab').onclick=()=>switchTo(true);
@@ -113,6 +122,7 @@ export function reviewEditor({start,commit,reset}){
     el('beats').textContent='第 1 拍开始，第 '+beat(duration)+' 拍为小节末。可填半拍，留空区间不标和弦。';
     rows.replaceChildren();
     for(const s of spans)row(s.name,s.start,s.end);
+    brush?.current(i,true);
     problem('');
   }
   function read(){
@@ -126,17 +136,20 @@ export function reviewEditor({start,commit,reset}){
         const value=(+x.value-1)*unit;
         return Math.abs(value-bar.duration)<.005?bar.duration:Math.round(value);
       };
-      return {name,start:tick(a),end:tick(b)};
+      return {start:tick(a),end:tick(b),name};
     }).sort((a,b)=>a.start-b.start);
     for(const [n,s] of spans.entries()){
       if(s.start<0 || s.end<=s.start || s.end>bar.duration)throw Error('请检查拍位，止拍应大于起拍且不超过小节末。');
       if(n && spans[n-1].end>s.start)throw Error('和弦的拍位有重叠，请调整起拍和止拍。');
     }
     const [f,m]=key.value.split(':');
+    const old=at(data.keys,i);
     replace(data.keys,i,f==='same'?null:{fifths:f==='unknown'?null:+f,minor:m==='1'});
     const name=section.value.trim();
     replace(data.sections,i,name?{name}:null);
     bar.spans=spans.filter(s=>s.name);
+    const now=at(data.keys,i);
+    brush?.refresh(i,old.fifths===now.fifths&&old.minor===now.minor?i:(data.keys.find(k=>k.start>i)?.start??data.timeline.length)-1);
   }
   function move(n){
     try{
@@ -163,13 +176,38 @@ export function reviewEditor({start,commit,reset}){
     row('',from,duration).focus();
   };
   el('close').onclick=()=>dialog.close();
-  dialog.onclose=()=>{ctx=data=null;};
+  dialog.onclose=()=>{
+    brush?.dispose();brush=null;
+    ctx=data=baseline=null;
+  };
+  function share(write){
+    if(!ctx||busy)return;
+    try{
+      editingParts?readParts():read();
+      const source=ctx;
+      editions({write,sha:ctx.sha256,account:ctx.account,title:ctx.title,
+        publish:input=>commit(source,false,false,{...input,base:source.digest??null}),
+        done:()=>dialog.close(),
+        apply(extra,author){
+          if(ctx!==source)throw Error('曲谱已变化，请重新选择');
+          if(fingerprint()!==baseline&&!confirm('应用将替换本次未保存的修改，已保存的个人精校不变。继续吗？'))return false;
+          apply(source,extra,author);dialog.close();return true;
+        }
+      });
+    }catch(e){problem(e.message);}
+  }
+  el('community').onclick=()=>share(false);
+  el('publish').onclick=()=>share(true);
   el('open').onclick=()=>{
     try{
       ctx=start();
       if(!ctx)return;
       data=ctx.draft;i=ctx.index;
+      baseline=fingerprint();
       original=data.sections.map(s=>({...s}));
+      el('community').hidden=!ctx.community;
+      el('publish').hidden=!ctx.community||!ctx.ref?.account||!ctx.editable;
+      el('title').textContent='精校 · '+ctx.title;
       el('info').textContent=(ctx.fixed?'已精校 · 不再自动识别':'请核对自动分析结果')+' · 共 '+ctx.bars.length+' 小节，按原调编辑。';
       el('reset').hidden=!ctx.canReset;
       el('save').hidden=!ctx.editable;
@@ -181,8 +219,10 @@ export function reviewEditor({start,commit,reset}){
         ctx.ref?.band&&ctx.editable?'保存到乐队后所有队员可见。另存到个人云可在个人曲库使用。':
         ctx.editable?'访客精校只保存在本机。登录后重新打开同一份原谱即可保存到个人云。':
         ctx.personalCopy?'当前共享谱只读。可将标注另存到个人云，原有个人精校将被覆盖。':'当前曲谱只读，可导出 JSON。';
-      switchTo(true,true);
+      el('community').lastChild.textContent='社区精校';
+      if(ctx.preview)el('info').textContent='社区精校 · 仅本次应用，保存后将替换对应范围的精校。';
       dialog.showModal();
+      switchTo(false,true);
     }catch(e){alert(e.message);}
   };
   el('import').onclick=()=>el('file').click();
@@ -195,6 +235,7 @@ export function reviewEditor({start,commit,reset}){
       const obj=JSON.parse(await file.text());
       if(active!==ctx||busy)return;
       data=ctx.draft=validateExtra(obj,ctx.sha256,ctx.bars);
+      brush?.dispose();brush=null;
       switchTo(editingParts,true);
       el('help').textContent='已载入整首标注，点击保存后生效。';
     }catch(err){problem(err instanceof SyntaxError?'无法解析 JSON 文件。':err.message);}
@@ -214,9 +255,11 @@ export function reviewEditor({start,commit,reset}){
     finally{busy=false;dialog.inert=false;}
   }
   el('cloud').onclick=()=>{if(confirm('将这份标注另存到个人云？同一原谱已有的个人精校会被覆盖。'))submit('cloud');};
-  el('save').onclick=()=>submit('save');
+  el('save').onclick=()=>{
+    if(!ctx.preview||confirm('将这份社区精校保存到'+ctx.scope+'？该范围内已有的精校会被替换。'))submit('save');
+  };
   el('export').onclick=()=>submit('export');
   el('reset').onclick=()=>{
-    if(confirm('删除'+(ctx.guestCopy?'当前浏览器':ctx.scope)+'的整首精校数据并恢复自动分析？此操作无法撤销。'))submit('reset');
+    if(confirm('删除'+(ctx.guestCopy?'当前浏览器':ctx.scope)+'的整首精校数据并恢复自动分析？'+(ctx.ref?.account&&!ctx.guestCopy?'对应的社区发布也会撤回。':'')+'此操作无法撤销。'))submit('reset');
   };
 }

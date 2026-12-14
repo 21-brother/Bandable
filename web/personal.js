@@ -1,17 +1,18 @@
 const el=id=>document.getElementById(id);
 const MB=1048576;
-export const tabs=['个人云谱','我的收藏','最近打开','我创建的歌单'];
+export const tabs=['个人云谱','我的收藏','最近打开','我创建的歌单','我的标签'];
 const tips=[
   '原谱与精校分别保存。仅有精校时可重新选择本地原谱，或上传原谱后跨设备打开。',
   '收藏的曲谱汇总默认收藏夹和自建歌单里的曲谱，重复收藏只显示一次。',
   '当前设备的打开记录。移除记录不会删除设备上的原文件或云谱。',
-  '在这里整理曲序或公开歌单。只有已上架的曲谱可公开分享。'
+  '在这里整理曲序或公开歌单。只有已上架的曲谱可公开分享。',
+  '点击标签直达播放位置。只有你能看到这些标签，本地原谱不会随标签上传。'
 ];
 export function personalPanel({owner,login,upload,select}){
   const panel=el('personal-panel'),picker=el('cloud-pick'),status=el('upload-status');
   let running=false,previous;
-  const symbols=['cloud','heart','history','list-music'];
-  for(const i of [1,3,0,2]){
+  const symbols=['cloud','heart','history','list-music','bookmark'];
+  for(const i of [1,3,4,0,2]){
     const label=tabs[i];
     const button=document.createElement('button'),icon=document.createElement('i');
     button.dataset.tab=i;icon.dataset.lucide=symbols[i];button.append(icon,label,document.createElement('small'));

@@ -45,15 +45,14 @@ ctl_stop=true
 disable_authorization_path=false""")
     write(d/'config/privilege',{'defaults':{'run-as':'package'}})
     write(d/'config/resource',{'data-share':{'shares':[{'name':'riffroom/media'}]}})
-    storage=dict(stepTitle='原始乐谱与乐队录音',items=[
-        dict(type='tips',helpText='SQLite 留在应用私有目录。首次升级会备份数据库并迁移文件，请先自行备份并确保空间充足。已有文件时请保持原设置。'),
-        dict(type='select',field='wizard_location',label='媒体存储位置',initValue='keep',options=[
-            dict(label='保持现有位置（首次默认私有目录）',value='keep'),
-            dict(label='应用私有目录 · storage',value='private'),
-            dict(label='应用共享目录 · riffroom/media/Riffroom',value='share'),
-            dict(label='已授权的自定义目录',value='custom')]),
-        dict(type='text',field='wizard_folder',label='自定义父目录（仅自定义时填写）'),
-        dict(type='tips',helpText='自定义时填写已存在的绝对路径，并在应用权限中授权读写。将在其下建立 Riffroom 子目录。目录未授权时启动会中止。已有媒体目录请先停服并完整复制，包含隐藏文件。')])
+    storage=dict(stepTitle='统一数据目录',items=[
+        dict(type='tips',helpText='统一保存账号、SQLite 数据库、原谱、乐队录音及历史备份。升级前先停服备份。迁移期间保留旧数据，请确保新位置空间充足。'),
+        dict(type='select',field='wizard_data_mode',label='数据位置',initValue='keep',options=[
+            dict(label='保持当前位置（全新安装默认应用私有目录）',value='keep'),
+            dict(label='统一到应用私有目录 · Riffroom',value='private'),
+            dict(label='统一到已授权的自定义目录',value='custom')]),
+        dict(type='text',field='wizard_data_parent',label='自定义父目录（仅自定义时填写，例如 /vol2/乐队数据）'),
+        dict(type='tips',helpText='填写已存在、仅管理员可访问的本机绝对路径，先授权应用读写。程序会在其下新建 Riffroom 文件夹，不能有同名目录。请勿使用网络挂载。首次启动自动复制、校验并切换，迁移期间请勿关机。若尚未授权，请先保持当前位置，授权后在应用设置中选择并重启。')])
     for action in ('install','upgrade'):write(d/'wizard'/action,[storage])
     write(d/'app/ui/config',{'.url':{'riffroom.Application':dict(title='乐队有谱后端',icon='images/icon_{0}.png',
           type='url',protocol='http',port='18377',url='/',allUsers=True)}})
@@ -85,7 +84,8 @@ DEPS = {
 DEP_FILES = ['node_modules/'+pkg+'/'+name for pkg,files in DEPS.items() for name in files]
 def payload(repo,d,arch,cache):
     a=d/'app'
-    for name in ['api.mjs','sidecar.mjs','rooms.mjs','hub.mjs','teams.mjs','moderation.mjs','media.mjs','captcha.mjs','catalog.mjs','safety.mjs','submissions.mjs','search.mjs','accounts.mjs','works.mjs','musicbrainz.mjs','grade.mjs','gtp.mjs','rating.mjs','rating-worker.mjs','regrade.mjs']:
+    for name in ['api.mjs','fnos-data.mjs','tools/check-storage.mjs','sidecar.mjs','rooms.mjs','hub.mjs','teams.mjs','moderation.mjs','media.mjs','captcha.mjs','catalog.mjs','catalog-bulk.mjs','markers.mjs','editions.mjs','plectrums.mjs','bulletins.mjs','safety.mjs','submissions.mjs','search.mjs','accounts.mjs','works.mjs','musicbrainz.mjs','grade.mjs','gtp.mjs','rating.mjs','rating-worker.mjs','regrade.mjs']:
+        (a/name).parent.mkdir(exist_ok=True,parents=True)
         shutil.copyfile(repo/name,a/name)
     for rel in DEP_FILES:
         path=Path(rel)
@@ -146,7 +146,10 @@ def verify(out,arch):
                 assert m.mode==0o755 and f.extractfile(m).read().startswith(b'#!/bin/sh\n')
         for name in ('wizard/config','wizard/install','wizard/upgrade','config/privilege','config/resource'):json.load(f.extractfile(name))
         for phase in ['install','upgrade','config']:
-            assert b'media-location' in f.extractfile('cmd/'+phase+'_callback').read()
+            assert b'data-request' in f.extractfile('cmd/'+phase+'_callback').read()
+            items=json.load(f.extractfile('wizard/'+phase))[-1]['items']
+            assert {i.get('field') for i in items} >= {'wizard_data_mode','wizard_data_parent'}
+        assert b'RIFFROOM_FNOS_STATE' in f.extractfile('cmd/main').read()
     with tarfile.open(fileobj=io.BytesIO(inner)) as f:
         forbidden={'.gp','.gtp','.gp3','.gp4','.gp5','.gpx','.xml','.musicxml','.mxl','.pdf','.riffpack','.db','.sqlite','.webm','.wav','.ogg','.m4a'}
         for member in f:
@@ -160,7 +163,7 @@ def verify(out,arch):
         assert json.load(f.extractfile('ui/config'))['.url']['riffroom.Application']['port']=='18377'
         assert not any(n.startswith('web/') for n in f.getnames())
         assert {m.name for m in f.getmembers() if m.isfile() and m.name.startswith('node_modules/')}==set(DEP_FILES)
-        for name in ('probe.cjs','api.mjs','sidecar.mjs','rooms.mjs','hub.mjs','teams.mjs','moderation.mjs','media.mjs','captcha.mjs','catalog.mjs','safety.mjs','submissions.mjs','search.mjs','accounts.mjs','works.mjs','musicbrainz.mjs','grade.mjs','gtp.mjs','rating.mjs','rating-worker.mjs','regrade.mjs','bin/LICENSE'):
+        for name in ('probe.cjs','api.mjs','fnos-data.mjs','tools/check-storage.mjs','sidecar.mjs','rooms.mjs','hub.mjs','teams.mjs','moderation.mjs','media.mjs','captcha.mjs','catalog.mjs','catalog-bulk.mjs','markers.mjs','editions.mjs','plectrums.mjs','bulletins.mjs','safety.mjs','submissions.mjs','search.mjs','accounts.mjs','works.mjs','musicbrainz.mjs','grade.mjs','gtp.mjs','rating.mjs','rating-worker.mjs','regrade.mjs','bin/LICENSE'):
             assert f.getmember(name).size>0
 if __name__=='__main__':
     parser=argparse.ArgumentParser()

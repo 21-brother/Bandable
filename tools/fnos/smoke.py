@@ -21,8 +21,16 @@ def run(arch):
         with tarfile.open(pkg) as outer,tarfile.open(fileobj=io.BytesIO(outer.extractfile('app.tgz').read())) as inner:
             inner.extractall(app,filter='data')
         expected={k:hashlib.sha256(k.read_bytes()).hexdigest() for k in app.rglob('*') if k.is_file() and k.name!='node'}
-        db=app/'data/test.sqlite'
-        for i in (-1,0,1):
+        old=Path('dist/fnOS/0.19.0')/f'Riffroom-0.19.0-fnOS-{arch}.fpk'
+        previous=app/'previous'
+        if old.is_file():
+            print('Testing upgrade from',old,flush=True)
+            with tarfile.open(old) as outer,tarfile.open(fileobj=io.BytesIO(outer.extractfile('app.tgz').read())) as inner:
+                inner.extractall(previous,filter='data')
+        db=app/'data/riffroom.sqlite'
+        destination=app/'new data'
+        destination.mkdir()
+        for i in (-1,0,1,2):
             password='Test'+os.path.basename(tmp)
             if i==0:
                 # Seed a private fixture to check login without weakening the production CAPTCHA.
@@ -33,12 +41,22 @@ def run(arch):
                 fixture.close()
             env={**os.environ,'RIFFROOM_SUPER_ADMIN_IDS':'a'*36,'RIFFROOM_DB':str(db),'RIFFROOM_PORT':'18377','RIFFROOM_ORIGIN':'https://music.example.com'}
             if i<0:env.update(RIFFROOM_ORIGIN='')
-            server=subprocess.Popen(['node','api.mjs'],cwd=app,env=env,stdout=subprocess.DEVNULL)
+            if i>0:
+                env.pop('RIFFROOM_DB')
+                env.update(RIFFROOM_FNOS_STATE=str(db.parent),TRIM_DATA_ACCESSIBLE_PATHS=str(destination))
+                (db.parent/'data-request').write_text(('custom\n'+str(destination)+'\n') if i==1 else 'keep\n\n',encoding='utf8',newline='\n')
+            legacy=i<=0 and previous.is_dir()
+            server=subprocess.Popen(['node','api.mjs'],cwd=previous if legacy else app,env=env,stdout=subprocess.DEVNULL)
             try:
                 subprocess.run(['node','probe.cjs'],cwd=app,check=True,timeout=12)
                 assert server.poll() is None and db.is_file()
+                if i>0:
+                    active=json.loads((db.parent/'data-root.json').read_bytes())
+                    assert Path(active['root'])==destination/'Riffroom'
+                    assert (destination/'Riffroom/database/riffroom.sqlite').is_file()
+                    assert (destination/'Riffroom/storage/.riffroom-store').read_bytes()==(db.parent/'storage/.riffroom-store').read_bytes()
                 health=json.loads(client('/healthz'))
-                assert health['release']==version and health['platformControls']
+                assert health['release']==('0.19.0' if legacy else version) and health['platformControls']
                 assert b'http://127.0.0.1:18377' in client('/')
                 if i<0:
                     assert not json.loads(client('/healthz'))['ready']
@@ -55,6 +73,10 @@ def run(arch):
                 client('/hub/register',dict(name='reject',password=password),expected=400)
                 auth,cookie=client('/hub/login',dict(name='test',password=password))
                 h={'Cookie':cookie.split(';')[0]}
+                if i==1:
+                    client('/hub/startup-publish',dict(account='a'*36,title='after migration',body='test',previous=None),h)
+                if i==2:
+                    assert client('/hub/home',{})[0]['startupNote']['title']=='after migration'
                 if not i:
                     pack=json.loads(Path('dist/library/Riffroom-Library.riffpack').read_bytes())
                     next(item for item in pack['items'] if item['id']=='train')['difficulty']=0
@@ -106,7 +128,7 @@ def run(arch):
             finally:
                 server.terminate()
                 server.wait(timeout=10)
-        print('PASS',arch,'API only, direct API, origin validation, empty install, separate import, dedup, rooms, registration, restart and SQLite login')
+        print('PASS',arch,'API only, direct API, origin validation, empty install, separate import, dedup, rooms, registration, data migration, restart and SQLite login')
         return {k.relative_to(app):v for k,v in expected.items()}
 assert run('x64')==run('arm64')
 print('Verified matching application files')

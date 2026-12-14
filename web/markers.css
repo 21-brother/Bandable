@@ -1,0 +1,65 @@
+/* Reader navigation and private bookmarks */
+.reading-bar,#page-turn,#mark-strip,.mark-chip,.mark-row,.mark-buttons,#mark-swatches{display:flex;align-items:center;gap:6px}
+.reading-bar{flex:1 0 100%;width:100%;min-width:0;color:var(--muted);font-size:.8rem}
+.reading-bar>label{display:flex;align-items:center;gap:5px;white-space:nowrap}
+.reading-bar>small{font-size:.78rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:6px}
+#score-layout{border:0;border-radius:7px;min-height:29px;font-size:.81rem;padding:3px 6px;background:var(--soft);color:var(--deep)}
+#page-turn{gap:2px;white-space:nowrap;font-variant-numeric:tabular-nums}
+#page-turn button,.mark-chip button{padding:3px;min-height:28px;min-width:26px;background:transparent}
+#page-turn[hidden],#mark-strip[hidden],#mark-strip:not([hidden])+small,.focused .reading-bar small,#reader[data-ensemble] .reading-bar small{display:none}
+#reader #paper[data-layout=pages]{overflow-y:hidden;min-height:0;overflow-anchor:none}
+#paper[data-layout=horizontal]{overscroll-behavior-x:contain}
+#paper .at-selection div{background:#596afd24}
+#pick-loop,#mark-add{color:var(--deep);background:var(--wash);gap:5px;min-height:29px;padding:4px 9px;font-size:.81rem;border-radius:7px;white-space:nowrap;flex:none}
+#pick-loop{background:var(--soft);color:#354364}
+#pick-loop[aria-pressed=true]{background:var(--brand);color:white}
+#reader:is([data-ensemble],[data-punch]) #pick-loop{display:none}
+.reading-bar svg.lucide{height:15px;width:15px}
+#paper.picking .at-surface{cursor:crosshair}
+@container(min-width:931px) and (max-width:1050px){
+  #reader .deck{column-gap:4px}
+  #reader .tools .tempo{font-size:0;gap:0;padding-inline:6px}
+}
+#mark-strip{position:relative;overflow-x:auto;scrollbar-width:thin;min-width:0;padding:2px 4px;border-left:1px solid var(--line)}
+.mark-chip{gap:0;flex:none;border-radius:8px;padding-inline:5px 3px;background:color-mix(in srgb,var(--mark) 10%,var(--soft));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--mark) 20%,transparent)}
+.mark-dot{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;background:var(--mark);box-shadow:inset 0 0 0 1px #161e3b20}
+.mark-chip button{font-size:.8rem;gap:6px;white-space:nowrap;color:#263352}
+.mark-chip button:hover,#page-turn button:hover,.mark-row:hover{background:var(--wash)}
+.mark-chip b,.mark-labels>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mark-chip b{font-weight:600;max-width:11em}
+.mark-chip span,.mark-when,.mark-labels small{color:#576483;font-size:.78rem;font-variant-numeric:tabular-nums}
+.mark-chip svg.lucide{width:14px;height:14px}
+.mark-row{border-bottom:1px solid var(--line);padding:6px 12px;min-width:0}
+.mark-row button{background:transparent}
+.mark-target{flex:1;min-width:0;gap:14px;text-align:left;justify-content:flex-start}
+.mark-labels{display:grid;flex:1;min-width:0;gap:4px}
+.mark-when{max-width:44%;text-align:right}
+#mark-box,#mark-source{max-width:min(420px,94vw)}
+#mark-detail,#mark-source p{font-size:.87rem;color:var(--muted);overflow-wrap:anywhere}
+#mark-name,#mark-original{width:100%;min-width:0;margin-top:8px;padding:10px;border:1px solid var(--line);border-left:5px solid var(--mark);border-radius:8px}
+#mark-form fieldset{margin:16px 0;padding:10px 0;border:none}
+#mark-form legend{font-weight:600;font-size:.86rem}
+#mark-swatches{justify-content:space-between;padding:4px;gap:3px}
+#mark-swatches .mark-swatch{background:var(--mark);border-radius:50%;padding:0;min-height:0;width:clamp(22px,6vw,30px);aspect-ratio:1}
+#mark-swatches button[aria-pressed=true]{outline:2px solid var(--mark);outline-offset:2px}
+#mark-form fieldset label{display:flex;gap:12px;align-items:center;margin-bottom:0}
+#mark-color{width:54px;height:32px;padding:2px;border-radius:6px}
+.mark-buttons{justify-content:space-between}
+#mark-error,#mark-remove{color:#ba2944}
+
+@media(max-width:680px){
+  .reading-bar{flex-wrap:wrap;gap:4px}
+  .reading-bar small{display:none}
+  #mark-strip{flex-basis:100%;border:0;padding:0}
+  .reading-bar>label{display:none}
+  #reader .tools button,#reader .tools .tempo{width:28px}
+  #reader .deck #track{padding-inline:3px}
+  #pick-loop,#mark-add{padding-inline:6px}
+  .mark-row{padding:6px 0}
+  .mark-target{gap:8px;padding:5px}
+  #mark-add{margin-left:auto}
+}
+@media(max-width:370px){
+  .reading-bar:has(#page-turn:not([hidden])) :is(#pick-loop,#mark-add) svg{display:none}
+  #reader .deck #notation button{padding-inline:3px}
+}

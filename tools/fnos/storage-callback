@@ -2,15 +2,18 @@
 set -eu
 umask 077
 state=${TRIM_PKGVAR:?}
-case "${wizard_location:-keep}" in
-    keep|'') exit 0 ;;
-    private|share) folder='' ;;
-    custom) folder=${wizard_folder:-}
-        case "$folder" in /*) ;; *) echo '请填写已授权的绝对目录路径' >&2; exit 1 ;; esac
+# Save the request only. The old media-location remains available until verified cutover.
+mode=${wizard_data_mode:-keep}
+folder=''
+case "$mode" in
+    keep|private) ;;
+    custom)
+        folder=${wizard_data_parent:-}
+        case "$folder" in /*) ;; *) echo '请填写已授权的绝对父目录' >&2; exit 1 ;; esac
         case "$folder" in *'
-'*) exit 1 ;; esac ;;
+'*) echo '目录不能含换行符' >&2; exit 1 ;; esac ;;
     *) exit 1 ;;
 esac
-tmp=$(mktemp "$state/.media-location.XXXXXX")
-printf '%s\n%s\n' "$wizard_location" "$folder" > "$tmp"
-mv -f "$tmp" "$state/media-location"
+tmp=$(mktemp "$state/.data-request.XXXXXX")
+printf '%s\n%s\n' "$mode" "$folder" > "$tmp"
+mv -f "$tmp" "$state/data-request"

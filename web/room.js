@@ -28,13 +28,14 @@ function sample(app) {
   const {api,band}=app;
   return {time:api.timePosition,tick:api.tickPosition,speed:Number(el('speed').value),
     playing:api.playerState===1,shift:band.shift,
+    ...(el('loop').checked&&band.exactLoop?{loopTicks:[Math.round(band.exactLoop.startTick),Math.round(band.exactLoop.endTick)]}:{}),
     loop:el('loop').checked?[+el('loop-from').value,+el('loop-to').value]:null};
 }
-function setLoop(loop,app) {
+function setLoop(loop,app,ticks) {
   el('loop-from').value=loop?.[0]??1;
   el('loop-to').value=loop?.[1]??el('loop-to').max;
   el('loop').checked=!!loop;
-  app.applyLoop();
+  app.applyLoop(ticks&&ticks[1]<=app.api.tickCache.masterBars.at(-1).end?{startTick:ticks[0],endTick:ticks[1]}:null);
 }
 
 export function createRehearsal(app) {
@@ -544,9 +545,10 @@ export function createRehearsal(app) {
     }
     el('reader').toggleAttribute('data-following',following);
     el('reader').toggleAttribute('data-ensemble',joined);
+    if(joined)app.band?.picker?.cancel();
     for(const id of controls) el(id).inert=following;
     if(app.api) {
-      app.api.settings.player.enablePlaybackRangeSelection=!joined && !app.api.playbackRange;
+      app.api.settings.player.enablePlaybackRangeSelection=!joined;
       app.api.countInVolume=0;
     }
   }
@@ -568,9 +570,9 @@ export function createRehearsal(app) {
         el('speed').value=Array.from(el('speed').options).find(o=>Number(o.value)===state.speed).value;
         api.playbackSpeed=state.speed;
       }
-      const loop=JSON.stringify(state.loop);
+      const loop=JSON.stringify([state.loop,state.loopTicks]);
       if(s.loop!==loop) {
-        setLoop(state.loop,app);
+        setLoop(state.loop,app,state.loopTicks);
         s.loop=loop;
       }
       if(!state.playing || start) {
@@ -763,7 +765,7 @@ export function createRehearsal(app) {
     if(notify) request('leave',s).catch(()=>{});
     if(app.api) {
       app.api.pause();
-      app.api.settings.player.enablePlaybackRangeSelection=!app.api.playbackRange;
+      app.api.settings.player.enablePlaybackRangeSelection=true;
     }
     for(const id of controls) el(id).inert=false;
     delete el('reader').dataset.room;
@@ -872,7 +874,7 @@ export function createRehearsal(app) {
         await sleep(80);
       }
       if(session!==s) return;
-      api.settings.player.enablePlaybackRangeSelection=!api.playbackRange;
+      api.settings.player.enablePlaybackRangeSelection=true;
       api.countInVolume=0;
       app.refreshTools();
       s.unlisten=api.playerPositionChanged.on(position=>{

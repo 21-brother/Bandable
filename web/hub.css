@@ -123,7 +123,7 @@ body:has(#reader:not([hidden])) #account{display:none}
 #captcha-retry{flex:none;color:var(--deep,#3344bd);text-decoration:underline;font-size:inherit}
 #captcha-widget{max-width:100%;overflow:auto}
 
-#nickname-field small{display:block;font-size:.78rem;font-weight:400;color:var(--muted);line-height:1.6;overflow-wrap:anywhere}
+#nickname-field small,#inviter-field small{display:block;font-size:.78rem;font-weight:400;color:var(--muted);line-height:1.6;overflow-wrap:anywhere}
 #nickname-preview{color:var(--deep)}
 #private-login{display:flex;gap:12px;justify-content:space-between;align-items:baseline;padding:9px 11px;margin:10px 0;border-radius:9px;background:var(--wash);color:var(--muted);font-size:.82rem}
 #private-login span{flex:none}

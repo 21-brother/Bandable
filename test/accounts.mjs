@@ -54,6 +54,78 @@ try{
   const cloud=()=>call('B','cloud',{account:uid});
   assert.equal((await home('A')).role,'super');
   assert.equal((await home('C')).role,'admin');
+  {
+    const grant={account:admin,target:uid,name:(await home('B')).name,amount:50,reason:'参与测试',receipt:'1'.repeat(32)};
+    assert.equal((await home('B')).picks,100);
+    await call('C','pick-grant',{...grant,account:manager},403);
+    await call('B','pick-grant',{...grant,account:uid},403);
+    await call('A','pick-grant',{...grant,name:'已更名'},409);
+    for(const amount of [0,-1,1.5,'1',1000001])await call('A','pick-grant',{...grant,amount},400);
+    for(let i=0;i<2;i++)assert.equal((await call('A','pick-grant',grant)).balance,150);
+    await call('A','pick-grant',{...grant,amount:60},409);
+    const feed={account:uid,extended:true};
+    const startup={account:admin,title:'维护安排',body:'周六暂停排练',previous:null};
+    assert.equal((await call('guest','home')).startupNote,null);
+    await call('guest','startup-publish',startup,401);
+    for(const [who,account] of [['C',manager],['B',uid]]){
+      for(const action of ['startup-get','startup-publish','startup-withdraw','release-list','release-publish','release-withdraw'])
+        await call(who,action,{...startup,account},403);
+    }
+    await call('A','startup-publish',{...startup,account:manager},409);
+    await call('A','startup-publish',{...startup,body:'  '},400);
+    const notice=(await call('A','startup-publish',startup)).note;
+    assert.deepEqual(Object.keys(notice).sort(),['at','body','title']);
+    for(const who of ['guest','B','C','A','guest','B'])assert.deepEqual((await call(who,'home',{summary:true})).startupNote,notice);
+    assert.deepEqual((await call('A','startup-get',{account:admin})).note,notice);
+    await call('A','startup-publish',startup,409);
+    const revised=(await call('A','startup-publish',{...startup,body:'周日暂停排练',previous:notice.at})).note;
+    await call('A','startup-withdraw',{...startup,previous:notice.at},409);
+    assert.deepEqual((await call('guest','home')).startupNote,revised);
+    await call('A','startup-withdraw',{...startup,previous:revised.at});
+    assert.equal((await call('guest','home')).startupNote,null);
+    const note={account:admin,version:'v0.19.10',title:'新功能',body:'开始练琴',previous:null};
+    await call('C','release-publish',{...note,account:manager},403);
+    await call('B','release-list',feed,403);
+    await call('guest','release-check',note,401);
+    await call('A','release-publish',{...note,version:'1.0'},400);
+    const first=(await call('A','release-publish',note)).items[0];
+    await call('A','release-publish',note,409);
+    const login=(who,account,version)=>call(who,'release-check',{account,version}).then(r=>r.note);
+    assert.equal(await login('B',uid,'0.19.9'),null);
+    assert.deepEqual(await login('B',uid,'0.19.10'),first);
+    assert.equal(await login('B',uid,'0.19.10'),null);
+    assert.equal(await login('B',uid,'0.19.8'),null);
+    assert.equal(await login('B',uid,'0.19.10'),null);
+    const edit=(await call('A','release-publish',{...note,previous:first.at,title:'更新说明'})).items[0];
+    assert.equal(await login('B',uid,'0.19.10'),null);
+    assert.equal((await login('C',manager,'0.19.10')).title,'更新说明');
+    await call('A','release-withdraw',{...note,previous:first.at},409);
+    await call('A','release-withdraw',{...note,previous:edit.at});
+    assert.equal(await login('A',admin,'0.19.10'),null);
+    const old=await call('B','notifications',{account:uid});
+    assert.equal(old.unread,0);
+    const mail=await call('B','notifications',feed);
+    assert.equal(mail.unread,1);
+    assert.equal(mail.items[0].kind,'system');
+    assert.match(mail.items[0].body,/参与测试.*50/);
+    const message={account:admin,target:uid,name:grant.name,title:'欢迎',body:'已完成设置'};
+    await call('C','system-send',{...message,account:manager},403);
+    await call('A','system-send',{...message,name:'已更名'},409);
+    await call('A','system-send',message);
+    const {through,systemThrough}=mail;
+    assert.equal((await call('B','notifications-read',{...feed,through,systemThrough})).unread,1);
+    const latest=(await call('B','notifications',feed)).items[0];
+    assert.equal(latest.title,message.title);
+    assert.equal((await call('C','notifications-read',{account:manager,extended:true,id:latest.id})).items.length,0);
+    assert.equal((await call('B','notifications',{...feed,summary:true})).unread,1);
+    assert.equal((await call('B','notifications-read',{...feed,id:latest.id})).unread,0);
+    const history=await call('B','pick-history',{account:uid});
+    assert.deepEqual(history.items.map(r=>r.delta),[50,100]);
+    assert.equal(history.items[0].title,'参与测试');
+    assert((await call('A','admin',{kind:'log',q:'参与测试'})).items.length===1);
+    assert.equal((await call('A','admin',{kind:'user',q:uid})).items[0].picks,150);
+    assert(!('picks' in (await call('C','admin',{kind:'user',q:uid})).items[0]));
+  }
   assert.equal((await home('C')).quota,100*MiB);
   assert.equal((await home('B')).quota,20*MiB);
   await call('B','quota-defaults',{},403);
@@ -131,13 +203,32 @@ try{
   const policy={mode:'invite',message:'小范围内测',version:1};
   await codeApi('policy',policy);
   await codeApi('policy',policy,409);
-  const invite=async(name,signupCode,status)=>{
+  const invite=async(name,signupCode,status,inviterUsername)=>{
     const {id:captchaId}=await call(name,'captcha');
-    return call(name,'register',{name,password,captchaId,captchaCode:'01734',signupCode},status);
+    return call(name,'register',{name,password,captchaId,captchaCode:'01734',signupCode,inviterUsername},status);
   };
-  await invite('test1','',403);
+  const referrals=()=>{
+    const db=new DatabaseSync(file,{readOnly:true});
+    try{return db.prepare('SELECT invitee,inviter,created FROM signup_referrals ORDER BY created,rowid').all();}
+    finally{db.close();}
+  };
+  assert.equal((await call('guest','home')).registration.referrals,true);
+  assert.deepEqual(referrals(),[]);
+  const initialPicks=(await home('B')).picks;
+  await invite('test1','',403,'B');
+  await invite('test1',first,400,'test1');
+  await invite('test1',first,400,'missing_login');
+  assert.deepEqual(referrals(),[]);
   await invite('B',first,409);
-  await invite('test1',first.toLowerCase(),200);
+  await invite('test1',first.toLowerCase(),200,' b ');
+  const invited=await home('test1');
+  assert.equal(invited.picks,100);
+  assert.equal((await home('B')).picks,initialPicks);
+  assert(!('inviter' in invited)&&!('inviterUsername' in invited));
+  const [record]=referrals();
+  assert.equal(record.inviter,uid);
+  assert.equal(record.invitee,invited.id);
+  assert(record.created>0);
   await invite('test2',first,403);
   const row=batch.items.find(x=>x.suffix===second.slice(-6));
   await codeApi('revoke',{id:row.id});
@@ -165,7 +256,12 @@ try{
   }));
   assert.deepEqual(attempts.sort(),[200,403]);
   await codeApi('policy',{...policy,version:4,mode:'open'});
-  await invite('test3','',200);
+  await invite('test3','',200,'   ');
+  assert.equal(referrals().length,1);
+  await invite('test4','',200,'test1');
+  assert.equal(referrals()[1].inviter,invited.id);
+  assert.equal(referrals()[1].invitee,(await home('test4')).id);
+  assert.equal((await home('test1')).picks,100);
   await call('B','publish',{name:'置顶验证',local:'pin-test',songs:['coast']});
   const lists=async filter=>(await call('A','admin',{kind:'list',q:'置顶验证',filter})).items;
   const pin=async(row,value,status)=>call('A','list-pin',{...root,target:row.id,updated:row.updated,previous:row.pin,pin:value},status);

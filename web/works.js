@@ -18,7 +18,7 @@ export function external(text,path){
   a.target='_blank';a.rel='noopener noreferrer';
   return a;
 }
-export function songPages({request,show,download,select,canSelect,collect,report}){
+export function songPages({request,show,download,collect,report}){
   const box=document.getElementById('work-view'),content=document.getElementById('work-content');
   let generation=0;
   box.onclose=()=>{if(!box.open){generation++;content.replaceChildren();}};
@@ -62,9 +62,9 @@ export function songPages({request,show,download,select,canSelect,collect,report
         }else{
           const info=node('small',[item.author,item.version,item.arranger&&'改编 '+item.arranger,item.transcriber&&'制谱 '+item.transcriber,item.instrument,item.ext.toUpperCase(),item.tracks&&item.tracks+' 轨',item.bpm&&item.bpm+' BPM'].filter(Boolean).join(' · '));
           main.append(node('b',(total>1?'版本 '+(offset+index+1)+' · ':'')+item.title),info,difficultyBadge(item));
+          if(item.editionCount)main.append(node('span',item.editionCount+' 份社区精校','review-flag'));
           if(item.tags)main.append(node('small',item.tags));
           const controls=node('div',null,'work-ops');
-          if(total>1&&canSelect(w.id))controls.append(action('选到列表',()=>{select(item);box.close();}));
           controls.append(action('收藏',()=>collect(item)),action('反馈',()=>report(item)),action('下载',e=>download(item,e.currentTarget)),action('打开曲谱',()=>{box.close();show(item);},'primary'));
           entry.append(main,controls);
         }

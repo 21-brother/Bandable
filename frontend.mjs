@@ -52,6 +52,12 @@ async function serve(req,res){
   const [prefix,folder]=['/sidecar.mjs','/grade.mjs','/gtp.mjs'].includes(path) && !assets?['/','.']:dirs.find(([p])=>path.startsWith(p));
   const base=resolve(root,folder),file=resolve(base,path.slice(prefix.length));
   if(!file.startsWith(base+sep)||path.includes('\0'))return res.writeHead(404).end();
+  if(!assets&&path==='/index.html'){
+    const version=JSON.parse(readFileSync(resolve(root,'package.json'))).version;
+    const html=readFileSync(file,'utf8').replace('__WEB_VERSION__',version);
+    res.writeHead(200,{'content-type':types['.html'],'cache-control':'no-cache'});
+    return res.end(req.method==='HEAD'?undefined:html);
+  }
   const stat=statSync(file,{throwIfNoEntry:false});
   if(!stat?.isFile())return res.writeHead(404).end();
   res.writeHead(200,{'content-type':types[extname(file)]||'application/octet-stream','content-length':stat.size,'cache-control':'no-cache'});

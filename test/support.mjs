@@ -109,6 +109,10 @@ try{
   const ticket=(await call('A','admin',{kind:'ticket'})).items.find(x=>x.kind==='feedback');
   await decide('ticket',ticket,'resolved');
   assert.equal((await call('B','my-feedback'))[0].reply,'已核实');
+  const notifications=await call('B','notifications',{account:uid,extended:true});
+  assert(notifications.items.some(r=>r.kind==='system'&&r.title==='反馈已处理'&&r.body.includes('已核实')));
+  const read=await call('B','notifications-read',{account:uid,extended:true,through:notifications.through,systemThrough:notifications.systemThrough});
+  assert.equal(read.unread,0);
   await decide('user',{id:admin,state:'active'},'banned',403);
   await decide('user',{id:uid,state:'active'},'banned');
   assert.equal((await call('B','home')).me,null);assert.equal((await call('C','home')).lists.length,0);

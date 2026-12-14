@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
+  <meta name="riffroom-version" content="__WEB_VERSION__">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>乐队有谱 · RiffRoom</title>
   <meta name="description" content="乐队有谱（RiffRoom）支持在线找谱、本地读谱、分轨练习和远程合奏。和队友共享乐谱、标注与排练录音。">
@@ -20,6 +21,8 @@
   <link rel="stylesheet" href="/catalog.css">
   <link rel="stylesheet" href="/works.css">
   <link rel="stylesheet" href="/discover.css">
+  <link rel="stylesheet" href="/markers.css">
+  <link rel="stylesheet" href="/editions.css">
   <script defer src="/icons/dist/umd/lucide.min.js"></script>
   <script defer src="/alpha/dist/alphaTab.min.js"></script>
   <script type="module" src="/app.js"></script>
@@ -28,7 +31,7 @@
 <header><div class="wrap top">
   <a class="brand" href="/" aria-label="乐队有谱首页"><span class="logo"><b></b><b></b><b></b><b></b><b></b></span>乐队有谱</a>
   <nav aria-label="曲库"><button id="online" aria-pressed="true"><i data-lucide="compass"></i>在线谱库</button><button id="mine" aria-pressed="false"><i data-lucide="library"></i>我的曲库</button><button id="space-open" aria-pressed="false"><i data-lucide="audio-lines"></i>乐队空间</button><button id="community-open" aria-pressed="false"><i data-lucide="radio"></i>组队社区</button></nav>
-  <div class="reading"><button id="back" title="返回曲库" aria-label="返回曲库"><i data-lucide="chevron-left"></i>返回</button>
+  <div class="reading"><button id="back" title="返回曲库" aria-label="返回曲库"><i data-lucide="chevron-left"></i><span>返回</span></button>
   <div class="song-info"><h2 id="title"></h2><div id="song-meta"></div></div><div class="reading-files">
     <button id="save" title="下载曲谱" aria-label="下载曲谱" aria-haspopup="dialog"><i data-lucide="download"></i>下载</button>
   </div></div>
@@ -46,6 +49,7 @@
   <div class="account-summary"><b aria-hidden="true"></b><div><strong></strong><small></small></div></div>
   <button id="menu-profile"><i data-lucide="user-round"></i>个人主页</button>
   <button data-action="bell" hidden><i data-lucide="bell"></i>消息中心</button>
+  <button data-action="my-picks"><i data-lucide="guitar"></i>我的拨片 <span id="pick-menu"></span></button>
   <button data-action="mine"><i data-lucide="library"></i>我的曲库</button>
   <button data-action="my-submissions"><i data-lucide="file-music"></i>我的投稿</button>
   <button data-action="my-feedback"><i data-lucide="messages-square"></i>我的反馈与举报</button>
@@ -123,6 +127,7 @@
           <button id="admin-open" hidden><i data-lucide="shield-check"></i><span>进入管理后台</span><i data-lucide="chevron-right"></i></button>
           <button id="password-change" hidden><i data-lucide="key-round"></i>修改密码<i data-lucide="chevron-right"></i></button>
           <button id="copy-id">复制账号 ID<i data-lucide="copy"></i></button>
+          <button id="my-picks">我的拨片 <b id="pick-profile"></b></button>
           <button id="my-submissions">我的投稿<i data-lucide="file-music"></i></button>
           <button id="my-feedback">我的反馈与举报<i data-lucide="messages-square"></i></button>
           <button id="profile-settings"><i data-lucide="settings"></i>偏好设置<i data-lucide="chevron-right"></i></button>
@@ -228,7 +233,7 @@
       <div class="filters" id="filters" role="group" aria-label="曲谱分类"></div>
       <select id="review-filter" hidden aria-label="个人云谱范围">
         <option value="all">全部曲谱与精校</option><option value="upload">我上传的曲谱</option>
-        <option value="reviewed">有精校的曲谱</option><option value="only">仅精校数据</option>
+        <option value="reviewed">我的精校数据</option><option value="published">已发布精校</option><option value="only">待匹配原谱</option>
       </select>
       <select id="favorite-scope" aria-label="筛选收藏范围" hidden><option value="all">全部收藏的曲谱</option><option value="default">仅默认收藏夹</option></select>
       <button id="create-list" hidden><i data-lucide="list-plus"></i>新建歌单</button>
@@ -256,7 +261,7 @@
   </div>
 </main>
 <main class="wrap" id="reader" hidden>
-  <button id="reader-back" hidden aria-label="返回曲库" title="返回曲库"><i data-lucide="arrow-left"></i>返回</button>
+  <button id="reader-back" hidden aria-label="返回曲库" title="返回曲库"><i data-lucide="arrow-left"></i><span>返回</span></button>
   <div id="cue-display" hidden aria-label="预备拍"></div>
   <section id="band" aria-label="轨道控制">
     <div class="band-head">
@@ -277,7 +282,7 @@
   </section>
   <div class="desk">
   <div class="controls" id="controls">
-    <div id="review-banner" role="status" hidden><i data-lucide="book-check"></i><span></span><button id="review-inspect">查看精校</button></div>
+    <div id="review-banner" role="status" hidden><i data-lucide="book-check"></i><span></span><button id="review-revert" hidden>恢复原标注</button><button id="review-inspect">查看精校</button></div>
     <div id="session-bar" hidden>
       <button id="room-details" title="查看成员和邀请链接"><i data-lucide="users"></i><b></b><i data-lucide="chevron-down"></i></button>
       <button title="查看收听与麦克风" id="record-status" hidden>录制中</button>
@@ -315,6 +320,21 @@
       <button id="reader-settings" title="六线谱与调性设置" aria-label="六线谱与调性设置"><i data-lucide="settings-2"></i></button>
     </div>
     <button id="focus" title="专注看谱" aria-label="专注看谱" aria-pressed="false"><i data-lucide="maximize-2"></i><i data-lucide="minimize-2"></i></button>
+    </div>
+    <div class="reading-bar">
+      <label for="score-layout"><i data-lucide="panels-top-left"></i>布局</label>
+      <select id="score-layout" aria-label="看谱布局">
+        <option value="vertical">纵向滚动</option><option value="horizontal">横向滚动</option><option value="pages">分页看谱</option>
+      </select>
+      <div id="page-turn" hidden>
+        <button id="score-prev" aria-label="上一页谱"><i data-lucide="chevron-left"></i></button>
+        <span id="score-page" aria-live="polite"></span>
+        <button id="score-next" aria-label="下一页谱"><i data-lucide="chevron-right"></i></button>
+      </div>
+      <button id="pick-loop" type="button" aria-pressed="false" title="依次点选起止音符来循环，可跨页"><i data-lucide="scan"></i><span>框选</span></button>
+      <button id="mark-add" disabled title="在当前播放位置添加个人标签" aria-label="添加播放标签"><i data-lucide="bookmark-plus"></i><span>标签</span></button>
+      <div id="mark-strip" hidden role="group" aria-label="本谱的个人播放标签"></div>
+      <small>拖选音符或点「框选」指定首尾，点「标签」保存位置和循环</small>
     </div>
     <div id="practice-options" hidden>
       <div class="steps" role="group" aria-label="整曲变调">
@@ -570,9 +590,13 @@
 <dialog class="hub" id="review-box" aria-labelledby="review-title">
   <div class="pref-head"><h2 id="review-title">精校曲谱</h2><button id="review-close" aria-label="关闭精校"><i data-lucide="x"></i></button></div>
   <p id="review-info"></p>
-  <div class="chart-switch" id="review-tabs" role="group" aria-label="精校内容">
-    <button id="review-parts-tab" aria-pressed="true">整首段落</button>
-    <button id="review-bars-tab" aria-pressed="false">和弦与调性</button>
+  <div class="edition-nav">
+    <div class="chart-switch" id="review-tabs" role="group" aria-label="精校内容">
+      <button id="review-bars-tab" aria-pressed="true">和弦与调性</button>
+      <button id="review-parts-tab" aria-pressed="false">整首段落</button>
+    </div>
+    <button id="review-community"><i data-lucide="users"></i>社区精校</button>
+    <button id="review-publish"><i data-lucide="send"></i>发布精校</button>
   </div>
   <section id="review-parts">
     <div class="section-row"><strong>起始小节</strong><strong>段落名称</strong></div>
@@ -583,6 +607,25 @@
     </div>
   </section>
   <section id="review-bars" hidden>
+  <div class="brush-board">
+    <div class="brush-tools">
+      <button id="brush-select" title="定位小节">定位</button>
+      <select id="brush-track" aria-label="精校声部"></select>
+      <select id="brush-grid" aria-label="和弦笔刷范围"><option value="bar">整小节</option><option value="beat">一拍</option><option value="half">半拍</option></select>
+      <button id="brush-erase">擦除</button>
+      <button id="brush-undo" aria-label="撤销笔刷" title="撤销笔刷"><i data-lucide="undo-2"></i></button>
+      <button id="brush-redo" aria-label="重做笔刷" title="重做笔刷"><i data-lucide="redo-2"></i></button>
+    </div>
+    <div class="brush-tools">
+      <input id="brush-name" maxlength="40" placeholder="如 G/B" aria-label="新和弦">
+      <button id="brush-add">＋ 笔刷</button>
+      <button id="brush-tonic">调性</button><select id="brush-key" aria-label="调性笔刷"></select>
+    </div>
+    <div id="brush-palette" aria-label="和弦笔刷"></div>
+    <p id="brush-hint"></p>
+    <div id="brush-window"><div id="brush-score"></div><div id="brush-layer"></div></div>
+  </div>
+  <aside class="brush-details">
   <div class="review-nav">
     <button id="review-prev" aria-label="上一小节"><i data-lucide="chevron-left"></i></button>
     <label>第 <input id="review-bar" type="number" min="1"> 小节</label>
@@ -597,6 +640,7 @@
   <p id="review-beats"></p>
   <div class="review-grid"><span>和弦名称</span><span>起拍</span><span>止拍</span></div>
   <div id="review-chords"></div>
+  </aside>
   </section>
   <p id="review-help">原谱保持不变。精校数据单独保存，换设备可导入 JSON。</p>
   <p id="review-error" role="alert"></p>
@@ -608,6 +652,55 @@
     <button id="review-cloud" hidden>另存到个人云</button>
     <button class="primary" id="review-save">保存精校</button>
   </div>
+</dialog>
+<dialog class="hub" id="pick-grant" aria-labelledby="grant-title">
+  <div class="pref-head"><h2 id="grant-title">发放拨片</h2><button data-close aria-label="关闭发放">×</button></div>
+  <form id="grant-form">
+    <strong id="grant-recipient"></strong>
+    <label>发放数量<input name="amount" type="number" inputmode="numeric" min="1" max="1000000" step="1" required></label>
+    <label>发放原因<textarea name="reason" required maxlength="200" rows="3" placeholder="用户可在拨片明细中查看"></textarea></label>
+    <p id="grant-total" role="status"></p>
+    <button class="primary" type="submit">确认发放</button>
+  </form>
+</dialog>
+<dialog class="hub" id="pick-wallet" aria-label="我的拨片">
+  <div class="pref-head"><h2>我的拨片</h2><button data-close aria-label="关闭我的拨片">×</button></div>
+  <div class="pick-total">当前余额 <strong id="pick-total"></strong> 拨片</div>
+  <details>
+    <summary>获取与使用规则</summary>
+    <p>首次加入送 100 个。每次下载在线原谱或当前难度谱消耗 10 个，在线看谱和练习免费。</p>
+    <p>投稿通过审核或发布精校获得 30 个。更新精校不重复发放。其他用户首次收藏你的曲谱或点赞你的精校，各奖励 5 个，同一用户对同一原谱只计一次。</p>
+    <p>曲谱或精校下架、撤回已发布精校扣回 30 个。恢复上架返还 30 个。余额不足时仍可在线练习。</p>
+  </details>
+  <h3>拨片明细</h3>
+  <div id="pick-entries"></div>
+  <button id="pick-more" hidden>查看更早记录</button>
+</dialog>
+<dialog class="hub" id="pick-charge" aria-label="下载确认">
+  <div class="pref-head"><h2>下载在线曲谱</h2><button data-close aria-label="关闭下载确认">×</button></div>
+  <strong id="pick-song"></strong>
+  <p>本次消耗 <b>10 拨片</b>。重复下载也会扣费，在线练习免费。</p>
+  <p id="pick-balance" role="status"></p>
+  <div class="edition-actions"><button data-close>取消</button><button id="pick-pay" class="primary" disabled>确认下载</button></div>
+</dialog>
+<dialog class="hub" id="edition-inspection" aria-label="检查精校数据">
+  <div class="pref-head"><h2></h2><button data-close aria-label="关闭">×</button></div>
+  <pre></pre>
+</dialog>
+<dialog id="edition-box" class="hub" aria-labelledby="edition-title">
+  <div class="pref-head"><h2 id="edition-title">社区精校</h2><button data-close aria-label="关闭社区精校">×</button></div>
+  <p id="edition-detail"></p>
+  <section id="edition-write" hidden>
+    <label>发布备注<textarea id="edition-note" maxlength="500" rows="4" placeholder="说明校对了哪些段落、和弦或转调，最多 500 字"></textarea></label>
+    <p id="edition-privacy"></p>
+    <div class="edition-actions"><button id="edition-withdraw">撤回发布</button><button class="primary" id="edition-confirm">确认发布</button></div>
+  </section>
+  <section id="edition-browse">
+    <div id="edition-items"></div>
+    <div class="edition-actions" id="edition-pager"><button id="edition-prev">上一页</button><button id="edition-next">下一页</button></div>
+    <p>应用只影响这次看谱。想留到下次，可在精校窗口保存到个人云。</p>
+  </section>
+  <p id="edition-status" role="status"></p>
 </dialog>
 <dialog id="about"><form method="dialog"><button aria-label="关闭"><i data-lucide="x"></i></button></form>
 <h2>乐队有谱 · RiffRoom</h2>
@@ -644,11 +737,32 @@
   </form>
   <div id="submission-history"></div>
 </dialog>
+<dialog class="hub" id="bulletin-box" aria-labelledby="bulletin-title">
+  <div class="pref-head"><h2 id="bulletin-title">更新公告</h2><button data-close aria-label="关闭">×</button></div>
+  <form id="bulletin-form">
+    <p id="bulletin-hint"></p>
+    <label id="bulletin-version">前端版本号<input name="version" placeholder="例如 1.2.3" maxlength="32" required></label>
+    <label>标题<input name="subject" maxlength="64" required></label>
+    <label>正文<textarea name="body" rows="5" maxlength="1500" required></textarea></label>
+    <button class="primary" type="submit">发布公告</button>
+  </form>
+  <p id="bulletin-status" role="status"></p>
+  <div id="bulletin-list"></div>
+</dialog>
+<dialog class="hub" id="startup-note" aria-labelledby="startup-title">
+  <div class="pref-head"><strong>启动公告</strong><button data-close aria-label="关闭">×</button></div>
+  <h2 id="startup-title"></h2><p></p><button class="primary" data-close>知道了</button>
+</dialog>
+<dialog class="hub" id="release-note" aria-labelledby="release-title">
+  <div class="pref-head"><strong></strong><button data-close aria-label="关闭">×</button></div>
+  <h2 id="release-title"></h2><p></p><button class="primary" data-close>知道了</button>
+</dialog>
 <dialog class="hub" id="news-box" aria-labelledby="news-title">
   <div class="pref-head"><h2 id="news-title">消息中心</h2><button data-close aria-label="关闭">×</button></div>
   <div id="news-tools">
     <button aria-pressed="true" data-filter="all">全部</button><button aria-pressed="false" data-filter="unread">未读</button>
     <button aria-pressed="false" data-filter="band">乐队</button><button aria-pressed="false" data-filter="team">组队</button>
+    <button aria-pressed="false" data-filter="system" hidden>系统</button>
     <button id="news-read">全部已读</button>
   </div>
   <p id="news-status" role="status"></p><div id="news-rows"></div>
@@ -697,12 +811,18 @@
  </form>
  <div id="catalog-tools">
   <label><input type="checkbox" id="catalog-all">本页全选</label><span id="catalog-total"></span>
+  <button id="catalog-select-filter" hidden>全选筛选结果</button>
+  <select id="catalog-limit" aria-label="每页曲谱数量"><option value="20">每页 20 份</option><option value="100">每页 100 份</option><option value="300" disabled>每页 300 份</option></select>
   <button id="catalog-refresh">刷新</button>
   <select hidden form="catalog-search" name="rating" id="catalog-rating-filter" aria-label="评级来源">
    <option value="">全部评级</option><option value="auto">自动评级</option><option value="manual">人工锁定</option><option value="legacy">历史评级</option><option value="failed">评级失败</option>
   </select>
   <button id="rate-all" hidden>全部重评</button>
   <div id="catalog-selection" hidden><b id="catalog-count"></b><button id="catalog-work">歌曲归组</button><button id="catalog-batch">批量编辑</button><button id="rate-selection" hidden>重评所选</button><button id="accept-ratings" hidden>采用建议</button><button id="catalog-live">上架</button><button id="catalog-draft">下架</button><button id="catalog-trash">移入回收站</button><button id="catalog-restore">恢复</button><button id="catalog-delete" hidden disabled>永久删除</button><button id="catalog-clear">取消选择</button></div>
+ </div>
+ <div id="catalog-job" hidden>
+  <div><strong id="job-label"></strong><progress id="job-meter" aria-label="批量任务进度"></progress><span id="job-count" role="status"></span><button id="job-stop">停止任务</button></div>
+  <small id="job-note"></small>
  </div>
  <div id="rating-progress" hidden>
   <div><progress id="rating-meter" aria-label="曲谱评级进度"></progress><span id="rating-summary" role="status"></span></div>
@@ -717,6 +837,7 @@
 </dialog>
 <dialog class="hub" id="batch-box" aria-labelledby="batch-heading">
  <div class="pref-head"><h2 id="batch-heading">批量编辑</h2><button data-close aria-label="关闭">×</button></div>
+ <p id="batch-scope" hidden></p>
  <details><summary id="batch-summary"></summary><div id="batch-titles"></div></details>
  <form id="batch-form">
   <div id="batch-fields">
@@ -784,6 +905,8 @@
       <div id="platform-tools" hidden>
         <strong>平台设置</strong>
         <div class="admin-links">
+          <button id="startup-manage"><i data-lucide="megaphone"></i>启动公告</button>
+          <button id="bulletin-manage"><i data-lucide="sparkles"></i>更新公告</button>
           <button id="signup-manage"><i data-lucide="ticket"></i>注册与邀请码</button>
           <button id="room-policy"><i data-lucide="headphones"></i>排练室<span></span></button>
           <button id="default-quota"><i data-lucide="cloud"></i>默认云空间</button>
@@ -842,6 +965,24 @@
   <div class="pref-head"><h2 id="decision-title"></h2><button data-close aria-label="关闭">×</button></div>
   <form><label for="decision-reason">处理说明</label><textarea id="decision-reason" required maxlength="300" rows="4"></textarea><button class="primary">确认提交</button></form>
 </dialog>
+<dialog class="hub" id="mark-box" aria-labelledby="mark-heading">
+ <div class="pref-head"><h2 id="mark-heading">编辑播放标签</h2><button data-close aria-label="关闭">×</button></div>
+ <p id="mark-detail"></p>
+ <form id="mark-form">
+  <label>标签名称<input required maxlength="48" id="mark-name" autocomplete="off"></label>
+  <fieldset><legend>标签颜色</legend><div id="mark-swatches"></div>
+   <label>自定义颜色<input type="color" id="mark-color"></label>
+  </fieldset>
+  <p role="alert" id="mark-error" hidden></p>
+  <div class="mark-buttons"><button type="button" id="mark-remove">删除标签</button><button class="primary">保存修改</button></div>
+ </form>
+</dialog>
+<dialog class="hub" id="mark-source" aria-labelledby="mark-source-heading">
+ <div class="pref-head"><h2 id="mark-source-heading">选择对应原谱</h2><button data-close aria-label="关闭">×</button></div>
+ <strong id="mark-source-name"></strong>
+ <p>此设备没有原谱缓存，云端也没有可访问的版本。选择同一份原谱即可跳到标签位置，文件不会上传。</p>
+ <input id="mark-original" aria-label="选择原谱" type="file" accept=".gp,.gtp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl">
+</dialog>
 <dialog class="hub" id="account-box" aria-labelledby="account-title">
  <div class="pref-head"><h2 id="account-title">乐队有谱账号</h2><button data-close aria-label="关闭"><i data-lucide="x"></i></button></div>
  <form id="account-form">
@@ -850,6 +991,7 @@
    <label>密码<input id="account-password" type="password" required autocomplete="current-password" minlength="8" maxlength="128" placeholder="至少 8 个字符"></label>
    <p id="account-hint">使用用户名和密码登录。旧账号仍可用原登录名。</p>
    <p id="signup-notice" role="status" hidden></p>
+   <label id="inviter-field" hidden>邀请人用户名（选填）<input id="signup-inviter" maxlength="24" disabled autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="填写邀请人提供的登录用户名"><small>仅记录邀请关系，不发放拨片。请勿填写公开昵称或邀请码。</small></label>
    <label id="signup-code-field" hidden>注册邀请码<input id="signup-code" maxlength="48" disabled autocomplete="off" placeholder="请输入平台邀请码，区别于乐队邀请码" spellcheck="false"></label>
    <div id="signup-check" hidden>
      <div id="captcha-widget"></div>

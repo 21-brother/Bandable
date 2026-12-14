@@ -23,11 +23,14 @@ const copy=(file,target)=>{
 copy('sidecar.mjs',resolve(out,'sidecar.mjs'));
 copy('gtp.mjs',resolve(out,'gtp.mjs'));
 copy('grade.mjs',resolve(out,'grade.mjs'));
-copy('web/index.html',resolve(out,'lan.html'));
+
 for(const entry of readdirSync(resolve(root,'web'),{withFileTypes:true})){
   if(entry.isFile()&&(/\.(js|html|css)$/.test(entry.name)||['augnet-key.bin','AugmentedNet-LICENSE.txt'].includes(entry.name)))
     copy('web/'+entry.name,resolve(out,entry.name));
 }
+// Stamp both entry points with the code actually loaded, even if a newer release goes live mid-session.
+const html=readFileSync(resolve(out,'index.html'),'utf8').replace('__WEB_VERSION__',version);
+for(const name of ['index.html','lan.html'])writeFileSync(resolve(out,name),html);
 for(const [module,folder,files] of [
   ['@coderline/alphatab','alpha',['LICENSE','dist/alphaTab.js','dist/alphaTab.min.js','dist/font','dist/soundfont/LICENSE','dist/soundfont/sonivox.sf2']],
   ['lucide','icons',['LICENSE','dist/umd/lucide.min.js']]

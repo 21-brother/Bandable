@@ -22,11 +22,12 @@ export function mountSections(score,harmony,{stored,seek,loop,melody,fixed}) {
   function paint(candidate=pending) {
     const looping=el('loop').checked;
     const first=looping?+el('loop-from').value-1:0,last=looping?+el('loop-to').value:count;
-    const whole=first===0&&last===count;
-    const changed=candidate&&(candidate.first!==first||candidate.last!==last);
+    const exact=looping&&el('loop').hasAttribute('data-exact');
+    const whole=!exact&&first===0&&last===count;
+    const changed=candidate&&(exact||candidate.first!==first||candidate.last!==last);
     const selected=changed?candidate:{first,last};
-    const measures=r=>(r.first+1)+'–'+r.last+' 小节';
-    const current=looping?(whole?'整首循环':'循环 '+measures({first,last})):'';
+    const measures=r=>(r.first+1)+(r.last===r.first+1?'':'–'+r.last)+' 小节';
+    const current=looping?(whole?'整首循环':(exact?'选区循环 ':'循环 ')+measures({first,last})):'';
     wholeButton.setAttribute('aria-pressed',whole&&!changed);
     repeat.setAttribute('aria-pressed',looping);
     repeat.querySelector('span').textContent=looping?'取消循环':changed?'循环选段':'循环整首';
@@ -51,7 +52,7 @@ export function mountSections(score,harmony,{stored,seek,loop,melody,fixed}) {
     anchor=a;
     const next=range(a,b);
     // A seek outside a partial range must release it first. A full loop stays intact.
-    if(el('loop').checked&&(next.first<+el('loop-from').value-1||next.first>=+el('loop-to').value))loop(null);
+    if(el('loop').checked&&(el('loop').hasAttribute('data-exact')||next.first<+el('loop-from').value-1||next.first>=+el('loop-to').value))loop(null);
     pending=next;
     seek(next.first);
     paint();
@@ -181,7 +182,7 @@ export function mountSections(score,harmony,{stored,seek,loop,melody,fixed}) {
   el('sections-toggle').onclick=()=>expand(strip.hidden);
   wholeButton.onclick=()=>{
     anchor=pending=null;
-    if(el('loop').checked&&(+el('loop-from').value!==1||+el('loop-to').value!==count))loop(0,count);
+    if(el('loop').checked&&(el('loop').hasAttribute('data-exact')||+el('loop-from').value!==1||+el('loop-to').value!==count))loop(0,count);
     paint();
   };
   repeat.onclick=()=>{

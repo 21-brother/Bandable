@@ -2,10 +2,23 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as alphaTab from '@coderline/alphatab';
 import {scoreAnalysis,fingerprint,lanHash,validateReview,validateExtra,EditionError} from '../web/edition.js';
+import {paintSpan,paintKeys} from '../web/brush.js';
 import {chordMap} from '../web/chords.js';
 import {prepareKeys} from '../web/keys.js';
 import {analyseSections} from '../web/sections.js';
 import {annotationMap} from '../web/annotations.js';
+{
+  const chord={start:0,end:3840,name:'G'};
+  const stroke=paintSpan([chord],480,1440,'Dm7');
+  assert.deepEqual(stroke,[{...chord,end:480},{start:480,end:1440,name:'Dm7'},{...chord,start:1440}]);
+  assert.deepEqual(paintSpan(stroke,480,1440,'G'),[chord]);
+  assert.deepEqual(paintSpan(stroke,480,1440,''),[stroke[0],stroke[2]]);
+  const c={start:0,fifths:0,minor:false,inferred:false},d={...c,start:3,fifths:2};
+  const keys=paintKeys([c,d],1,4,8,{fifths:-1,minor:true});
+  assert.deepEqual(keys,[c,{...c,start:1,fifths:-1,minor:true},{...d,start:5}]);
+  assert.deepEqual(paintKeys(keys,0,7,8,c),[c]);
+  assert.deepEqual(paintKeys([c,d],2,2,8,{fifths:2,minor:false}),[c,{...d,start:2}]);
+}
 const parse=bytes=>alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes);
 for(const id of ['coast','tide','train','pine','sunset']){
   const bytes=new Uint8Array(readFileSync(new URL('../seed/'+id+'.gp',import.meta.url)));

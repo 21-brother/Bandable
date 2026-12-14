@@ -25,6 +25,7 @@ export function createRegrading({db,one,run,transaction,hash,media,rater,check,f
     if(!status().running)run('UPDATE rating_progress SET total=0,done=0,changed=0,suggested=0,failed=0,skipped=0,started=?,actor=? WHERE id=1',Date.now(),actor);
     run('UPDATE rating_progress SET total=total+? WHERE id=1',count);
     schedule();
+    return count;
   }
   function stale(id){
     if(id)queue('c.id=? AND r.attempt<>?',[id,algorithm],'system');
@@ -83,6 +84,11 @@ export function createRegrading({db,one,run,transaction,hash,media,rater,check,f
       check(status().running,'所选曲谱均为人工锁定、PDF 或回收站曲谱');
     });
     return status();
+  }
+  function enqueue(items,actor){
+    let changed;
+    transaction(()=>{changed=queue('c.id IN (SELECT value FROM json_each(?))',[JSON.stringify(refs(items))],actor);});
+    return {changed:changed||0};
   }
   function applyLegacy(me,data){
     check(data.account===me.id&&data.confirmed===true,'请确认采用所选历史评级建议');
@@ -154,5 +160,5 @@ export function createRegrading({db,one,run,transaction,hash,media,rater,check,f
       if(!stopped&&(delay===5000||status().running))schedule(delay);
     }
   }
-  return {initial,info,setMode,start,applyLegacy,status,summary,stale,close(){stopped=true;clearTimeout(timer);}};
+  return {initial,info,setMode,start,enqueue,applyLegacy,status,summary,stale,close(){stopped=true;clearTimeout(timer);}};
 }

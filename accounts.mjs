@@ -8,6 +8,11 @@ export function accounts({db,one,all,run,transaction,check,fail,label,env,hash})
     CREATE TABLE IF NOT EXISTS signup_codes(id INTEGER PRIMARY KEY,digest TEXT NOT NULL UNIQUE,suffix TEXT NOT NULL,batch TEXT NOT NULL,
       created INTEGER NOT NULL,used_by TEXT REFERENCES users(id),used_at INTEGER,revoked INTEGER);
     CREATE INDEX IF NOT EXISTS signup_batch ON signup_codes(batch);
+    CREATE TABLE IF NOT EXISTS signup_referrals(
+      invitee TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      inviter TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created INTEGER NOT NULL,CHECK(invitee<>inviter));
+    CREATE INDEX IF NOT EXISTS signup_referrals_by_inviter ON signup_referrals(inviter,created);
     CREATE TABLE IF NOT EXISTS account_policy(
       uid TEXT PRIMARY KEY REFERENCES users(id),manager INTEGER NOT NULL DEFAULT 0,
       custom INTEGER,version INTEGER NOT NULL);
@@ -49,7 +54,7 @@ export function accounts({db,one,all,run,transaction,check,fail,label,env,hash})
       setNickname(u.id,'乐手');
     }
   });
-  const registration=()=>one('SELECT mode,message,version FROM signup_policy WHERE id=1');
+  const registration=()=>({...one('SELECT mode,message,version FROM signup_policy WHERE id=1'),referrals:true});
   const codeHash=value=>hash(String(value??'').trim().replace(/[\s-]/g,'').toUpperCase());
   function checkSignup(code,uid){
     const {mode,message}=registration();
@@ -97,12 +102,21 @@ export function accounts({db,one,all,run,transaction,check,fail,label,env,hash})
     const totals=one('SELECT count(*) total,count(used_by) used,count(revoked) revoked FROM signup_codes');
     return {policy:registration(),codes,totals,items:items.slice(0,20),more:items.length>20};
   }
-  function register(uid,login,input,salt,digest,code){
+  function register(uid,login,input,salt,digest,code,inviterUsername=''){
+    check(typeof inviterUsername==='string'&&inviterUsername.length<=24,'请填写有效的邀请人用户名或留空');
+    const inviter=inviterUsername.trim();
     const nick=nickname(input??'乐手');
     transaction(()=>{
       if(!run('INSERT OR IGNORE INTO users VALUES(?,?,?,?)',uid,login,salt,digest).changes)fail(409,'该用户名已被注册，请换一个用户名');
       // Recheck after async verification and consume in the account transaction.
       checkSignup(code,uid);
+      // Match with the login column's collation. Keep private usernames out of
+      // the referral record, public profiles and the reward ledger.
+      if(inviter){
+        const result=run(`INSERT INTO signup_referrals(invitee,inviter,created)
+          SELECT ?,id,? FROM users WHERE name=? AND id<>?`,uid,Date.now(),inviter,uid);
+        check(result.changes===1,'请核对邀请人提供的登录用户名，或留空后注册');
+      }
       setNickname(uid,nick);
     });
   }

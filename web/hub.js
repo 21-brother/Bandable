@@ -309,7 +309,7 @@ export function createCommunity(app) {
     await hubRequest('unpublish',{id:list.id});await refresh();app.message('已取消公开');
   }
   el('hide-list').onclick=run(()=>hide(selected()));
-  const manage=catalogAdmin({request:hubRequest,button,open,run,saveFile:app.saveFile,updated:()=>Promise.all([app.refreshCatalog(),refresh()])});
+  const manage=catalogAdmin({request:hubRequest,button,open,run,saveFile:app.saveFile,preview:app.previewCatalog,updated:()=>Promise.all([app.refreshCatalog(),refresh()])});
   const posts=submissions({getFile:app.getFile,request:hubRequest,login,button,open,run,home:()=>state});
   const support=createSupport({app,view,redraw:render,home:()=>state,login,button,open,run,refresh,request:hubRequest});
   const renderWorkspace=createWorkspace({app,loadBand,support,button,run,open,home:()=>state,refresh,request:hubRequest,base,bandSong,upload,hide,openPublic});
@@ -402,5 +402,5 @@ export function createCommunity(app) {
   async function runCloud(song){
     try{await posts.fromCloud(song);}catch(e){app.message(e.message);}
   }
-  return {openPublic,openLists,submitCloud:runCloud,reportScore:s=>support.submit('score',s.catalogId||s.id,s.title),nickname:()=>state.me?.name,handles:()=>!!state.handles,account:()=>state.me?.id,render,refresh,groups,load,mount,reset,displayBar,restoreClips,ref:()=>sheet?.ref};
+  return {openPublic,openLists,submitCloud:runCloud,reportEdition:p=>support.submit('edition',p.id,'精校 · '+p.author),reportScore:s=>support.submit('score',s.catalogId||s.id,s.title),nickname:()=>state.me?.name,handles:()=>!!state.handles,account:()=>state.me?.id,render,refresh,groups,load,mount,reset,displayBar,restoreClips,ref:()=>sheet?.ref};
 }

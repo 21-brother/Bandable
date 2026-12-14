@@ -2,10 +2,14 @@ import {loadOriginal,GtpError} from '../gtp.mjs';
 import {toneChoices,originalTone,separateChannels,applyTones,readTones} from './tones.js';
 import {validateExtra,fingerprint,localExtra,scoreAnalysis,validateReview,EditionError} from './edition.js';
 import {countPlan,drums} from './timing.js';
+import {createWallet} from './plectrums.js';
+import {editionDialog} from './editions.js';
 import {reviewEditor} from './review.js';
 import {onReconnect} from './api.js';
 import {songPages} from './works.js';
 import {createCommunity,hubRequest} from './hub.js';
+import {scoreLayout,loopPicker} from './score-layout.js';
+import {createMarkers} from './markers.js';
 import {personalPanel,tabs} from './personal.js';
 import {createCollections} from './collections.js';
 import { defaults, generateTab } from './fingering.js';
@@ -42,14 +46,7 @@ function selectColumn(lists){
 }
 el('browse-scores').onclick=()=>selectColumn(false);
 el('browse-lists').onclick=()=>selectColumn(true);
-const songs=songPages({request:hubRequest,show,download,collect:s=>collections.edit(s),report:s=>community.reportScore(s),
-  canSelect:id=>onlineRows.some(s=>s.work?.id===id),
-  select:item=>{
-  const i=onlineRows.findIndex(s=>s.work?.id===item.work.id);
-  if(i<0)return;
-  onlineRows[i]={...item,index:onlineRows[i].index};
-  render();
-}});
+const songs=songPages({request:hubRequest,show,download,collect:s=>collections.edit(s),report:s=>community.reportScore(s)});
 el('works-mode').onclick=()=>{
   groupSongs=!groupSongs;
   page=0;
@@ -133,11 +130,15 @@ async function syncAccount(me){
     owner=me?.id;cloud=[];reviewIndex=[];cloudStatus='';space=me;choiceRequest++;
     collections.bind(owner);saved=[];syncLibrary().catch(()=>{});render();
   }
+  wallet.sync(owner,me?.picks);
+  // Loading personal positions must not block opening or reading a score.
+  marks.reload();
   if(!owner)return;
   try{
     const result=await hubRequest('cloud',{account:owner});
     if(request!==cloudRequest)return;
     if(!result.space||!result.organizer)throw Error('请升级飞牛后端至 0.11.0');
+    wallet.sync(owner,result.picks);
     space=result.space;
     reviewIndex=result.reviews??[];
     Object.assign(me,space);
@@ -213,13 +214,72 @@ let aiKeys=readPref('aiKeys',true);
 const annotations={keys:true,labels:true,colors:readPref('chord-colors',false),
   format:'name',simple:false,...readPref('annotations',{})};
 let mine = false, grouped=false, filter = '全部', saved = [];
+const marks=createMarkers({request:hubRequest,owner:()=>owner,clock:clockTime,button,message,
+  login:()=>el('account').click(),refresh:()=>{if(mine)render();},
+  position:markerPosition,seek:seekMarker,go:openMarker});
+function markerPosition(){
+  if(!band?.midiReady||!current||!api?.tickCache?.masterBars.length)return null;
+  // alphaTab reports the current MIDI tick one ahead of the seek target.
+  // Store the seek target so repeated jumps do not walk past the onset.
+  const tick=Math.max(0,Math.round(api.tickPosition)-1);
+  const {index}=playingPosition(api.tickCache.masterBars,tick);
+  const range=el('loop').checked&&api.playbackRange;
+  const loop=range?{from:+el('loop-from').value,to:+el('loop-to').value,
+    startTick:Math.round(range.startTick),endTick:Math.round(range.endTick),exact:!!band.exactLoop}:null;
+  return {sha:band.context.sha256,tick,loop,bar:index+1,ms:Math.max(0,Math.round(api.timePosition*api.playbackSpeed)),
+    title:(el('title').textContent||current.title).slice(0,200),ext:current.ext};
+}
+function seekMarker(mark){
+  if(!api||!band?.midiReady||band.context.sha256!==mark.sha)return message('请等待原谱载入。');
+  if(rehearsal.linked||rehearsal.punch.active)return message('合练同步或录制时暂不能跳转。');
+  const {loop}=mark,bars=api.tickCache.masterBars,end=bars.at(-1).end;
+  if(mark.tick>end||loop&&(loop.endTick>end||loop.to>api.score.masterBars.length))return message('标签位置超出当前曲谱范围。');
+  cancelPrecount();
+  el('loop').checked=!!loop;
+  el('loop-from').value=loop?.from??1;
+  el('loop-to').value=loop?.to??el('loop-to').max;
+  const range=applyLoop(loop?.exact?loop:null);
+  const tick=range&&(mark.tick<range.startTick||mark.tick>=range.endTick)?range.startTick:mark.tick;
+  const {index,offset}=playingPosition(bars,tick);
+  api.tickPosition=tick;
+  displayKey(index,offset);
+  revealMeasure(index);
+}
+async function openMarker(mark){
+  if(rehearsal.active)return message('请先退出排练室，再打开个人标签。');
+  const account=owner;
+  if(!account)return;
+  const local=saved.find(s=>s.blob&&s.id==='local:'+mark.sha);
+  if(local)return show({...local,startMark:mark});
+  const {song}=await hubRequest('marker-open',{account,id:mark.id});
+  if(account!==owner||!mine||personalTab!==4||el('library').hidden||rehearsal.active)return;
+  if(song&&song.sha===mark.sha)return show({...song,startMark:mark,...(song.asset?{account,cloud:true}:{})});
+  const dialog=el('mark-source'),input=el('mark-original');
+  el('mark-source-name').textContent=mark.title+' · '+mark.name;
+  input.value='';
+  input.onchange=async()=>{
+    const file=input.files[0];
+    if(!file||account!==owner)return;
+    try{
+      if(await fileKey(file)!==mark.sha)return el('mark-source-name').textContent='文件不匹配，请选择《'+mark.title+'》的原始版本。';
+      if(account!==owner||!dialog.open)return;
+      dialog.close();
+      await openFile(file,mark);
+    }catch{message('读取原谱失败，请重新选择。');}
+  };
+  dialog.showModal();
+}
 const reloadPersonal=()=>syncAccount(owner?{id:owner}:null);
+const wallet=createWallet({request:hubRequest,owner:()=>owner,saveFile,
+  login:()=>el('account').click(),preview:song=>!!returnToCatalog&&current===song});
+const editions=editionDialog({request:hubRequest,report:p=>community.reportEdition(p),owner:()=>owner,refresh:reloadPersonal,message});
 const collections=createCollections(render,message,{request:hubRequest,refresh:async()=>{await reloadPersonal();if(onlineView())await refreshCatalog();}});
 const drawPersonal=personalPanel({owner:()=>owner,login:()=>el('account').click(),upload:uploadFiles,select:selectPersonal});
 el('restore-lists').onclick=()=>collections.migrate(cloud,lookupSongs).catch(e=>message(e.message));
 function selectPersonal(i,refresh=true){
   savedLists=false;browseLists=false;el('favorite-scope').value='all';
   el('review-filter').value='all';
+  if(i===4||personalTab===4)el('query').value='';
   personalTab=i;mine=i!==3;grouped=i===3;page=0;filter='全部';
   collections.reset();
   if(refresh)reloadPersonal();
@@ -234,17 +294,15 @@ el('saved-lists').onclick=()=>{
 el('favorite-scope').onchange=el('review-filter').onchange=()=>{page=0;render();};
 function reviewRows(uploads){
   const extras=new Map(reviewIndex.map(r=>[r.sha,r]));
-  const rows=uploads.map(s=>{
-    const extra=extras.get(s.sha);extras.delete(s.sha);
-    return {...s,personalReview:extra};
-  });
-  const catalogBySha=new Map(cloud.filter(s=>s.catalog).map(s=>[s.sha,s]));
+  const rows=uploads.map(s=>({...s,hasEdition:extras.has(s.sha)}));
+  const sources=new Map([...cloud,...uploads].map(s=>[s.sha,s]));
+  const local=new Map(saved.filter(s=>s.blob&&s.id.startsWith('local:')).map(s=>[s.id.slice(6),s]));
   for(const extra of extras.values()){
     const {sha,ext,catalogId}=extra;
     const title=extra.title||'未命名精校 · '+sha.slice(0,8);
-    const src=catalogId?catalogBySha.get(sha):null;
-    rows.push({id:catalogId||'extra:'+sha,sha,title,ext,filename:title+'.'+ext,
-      catalog:!!catalogId,reviewOnly:!catalogId,cloud:true,account:owner,...src,personalReview:extra});
+    const src=sources.get(sha)??(!catalogId&&local.has(sha)?{...local.get(sha),cloud:false}:null);
+    rows.push({id:catalogId||'extra:'+sha,sha,ext,filename:title+'.'+ext,
+      catalog:!!catalogId,reviewOnly:!catalogId&&!src,cloud:true,account:owner,...src,title:extra.title||src?.title||title,personalReview:extra});
   }
   return rows;
 }
@@ -266,7 +324,7 @@ async function reviewAction(song,remove){
   if(!ref.account||ref.account!==owner)return;
   try{
     if(remove){
-      if(!confirm('删除《'+song.title+'》的个人云精校？原谱和已分享的标注保持不变。'))return;
+      if(!confirm('删除《'+song.title+'》的个人云精校？'+(song.personalReview.publicationId?'社区精校将一并撤回，已发布的精校扣回 30 拨片。':'')+'原谱和歌单、乐队中的副本不变。'))return;
       await hubRequest('extra-save',{...ref,extra:null});
       await reloadPersonal();message('已删除个人精校');
     }else{
@@ -314,7 +372,7 @@ async function remember(song){
   const id=scopeId+'|'+itemId;
   const record={id,scopeId,itemId,title,author,ext,instrument,difficulty,filename,time:Date.now()};
   if(local)record.blob=song.blob;
-  else Object.assign(record,{catalog,sha,asset,band:team,songId,list,cloud:!!song.cloud,account:owner});
+  else Object.assign(record,{catalog,catalogId:song.catalogId,sha,asset,band:team,songId,list,cloud:!!song.cloud,account:owner});
   if(scopeId!==historyKey())return;
   await store(s=>s.put(record));
   await syncLibrary();
@@ -410,17 +468,17 @@ function render() {
   el('review-filter').hidden=!cloudTab;
   const reviewFilter=el('review-filter').value;
   const inventory=reviewRows(privateSongs);
-  const personalRows=inventory.filter(s=>reviewFilter==='upload'?!!s.asset:
+  const personalRows=inventory.filter(s=>reviewFilter==='upload'?!s.personalReview:reviewFilter==='published'?!!s.personalReview?.publicationId&&!s.personalReview.held:
     reviewFilter==='reviewed'?!!s.personalReview:reviewFilter==='only'?s.reviewOnly:true);
   const ids=el('favorite-scope').value==='default'?new Set(collections.groups()[0]?.ids):collectedIds();
   const favorites=cloud.filter(s=>ids.has(s.id));
-  const recent=mine&&personalTab===2;
+  const recent=mine&&personalTab===2,marked=mine&&personalTab===4;
   const history=recent?saved.map(s=>s.catalog&&cloud.find(c=>c.id===s.id)?.unavailable?{...s,unavailable:true}:s):saved;
-  drawPersonal(mine||grouped?personalTab:-1,[inventory.length,favorites.length,saved.length,collections.created().length],space);
+  drawPersonal(mine||grouped?personalTab:-1,[inventory.length,favorites.length,saved.length,collections.created().length,marks.items.length],space);
   el('personal-tip').parentElement.hidden=!!(favoritesTab&&savedLists);
   el('heading').textContent=favoritesTab?'收藏的曲谱':mine||grouped?tabs[personalTab]:currentQuery()?'曲谱搜索':'探索曲谱';
   el('row-type').textContent=recent?'打开时间':mine||grouped?'类型':groupSongs?'歌曲资料':'轨道';
-  el('query').placeholder=onlineView()?'曲名、艺人、作品或标签':'曲名、作者或标签';
+  el('query').placeholder=marked?'搜索曲名或标签名称':onlineView()?'曲名、艺人、作品或标签':'曲名、作者或标签';
   const choices = mine || grouped ? [] : ['全部','乐队','吉他','钢琴','贝斯','鼓','其他'];
   el('filters').replaceChildren(...choices.map(choice => {
     const item = document.createElement('button');
@@ -430,13 +488,13 @@ function render() {
     return item;
   }));
   const query=currentQuery();
-  const catalog=grouped?uniqueSongs([...cloud,...library]):mine?[personalRows,favorites,history][personalTab]:onlineRows;
+  const catalog=grouped?uniqueSongs([...cloud,...library]):marked?marks.items:mine?[personalRows,favorites,history][personalTab]:onlineRows;
   const items=collections.draw(grouped,catalog,recent).filter(song=>onlineView()||
-    [song.title,song.author,song.filename,song.instrument,song.tags,song.version,song.arranger,song.transcriber].join(' ').toLowerCase().includes(query));
+    [song.title,song.author,song.filename,song.instrument,song.tags,song.version,song.arranger,song.transcriber,song.name].join(' ').toLowerCase().includes(query));
   el('filters').hidden=!onlineView();
 
   const total=onlineView()?onlineTotal:items.length;
-  el('item-count').textContent=total+(onlineView()&&!groupSongs?' 份':' 首');
+  el('item-count').textContent=total+(cloudTab?' 项':marked?' 个':onlineView()&&!groupSongs?' 份':' 首');
   el('list').replaceChildren();
   const pages=grouped?1:Math.ceil(total/24);
   page=Math.max(0,Math.min(page,pages-1));
@@ -452,6 +510,7 @@ function render() {
 
   const uploaded=new Set(privateSongs.map(s=>'local:'+s.sha));
   for (const [index,song] of visible.entries()) {
+    if(marked){el('list').append(marks.row(song));continue;}
     const row = document.createElement('div');
     row.className = 'row';
     const name = document.createElement('button');
@@ -464,11 +523,6 @@ function render() {
     const by = document.createElement('small');
     by.textContent = (song.legacy?'旧版本机缓存 · ':'')+(work?.artist || song.author || song.filename);
     if(work)by.textContent+=[song.title!==work.title?song.title:'',song.tracks?song.tracks+' 轨':'',work.versions>1?work.versions+' 版':''].filter(Boolean).map(v=>' · '+v).join('');
-    if(song.personalReview){
-      const tag=textSpan(song.reviewOnly?'仅精校 · 选择原谱':'已精校');
-      tag.className='review-flag';by.prepend(tag);
-      if(song.personalReview.updated)by.title='精校保存于 '+new Date(song.personalReview.updated).toLocaleString('zh-CN');
-    }
     if(song.version)by.textContent+=' · '+song.version;
     if(song.arranger)by.textContent+=' · 改编 '+song.arranger;
     if(onlineView()){
@@ -482,7 +536,21 @@ function render() {
     if(song.unavailable){row.classList.add('withdrawn');name.disabled=true;by.textContent+=' · 回收站，暂不可用';}
     else if(song.state==='unlisted')by.textContent+=' · 已下架';
     else if(song.state==='draft')by.textContent+=' · 未公开';
-    by.prepend(difficultyBadge(song));
+    if(cloudTab&&song.personalReview){
+      const r=song.personalReview;
+      row.classList.add('edition-row');
+      cover.replaceChildren(Object.assign(document.createElement('span'),{textContent:'校'}));
+      by.textContent=(song.reviewOnly?'选择对应原谱':song.localCopy?'匹配本机原谱':'打开并应用')+(r.updated?' · '+new Date(r.updated).toLocaleDateString('zh-CN'):'');
+      const tag=textSpan(r.held?'精校 · 已下架':r.publicationId?(r.publishedCurrent?'精校 · 已发布':'精校 · 有改动'):'精校 · 私人');
+      tag.className='review-flag';by.prepend(tag);
+    }else{
+      if(onlineView()&&song.editionCount){
+        const tag=textSpan('社区精校 '+song.editionCount);
+        tag.className='review-flag';by.prepend(tag);
+      }
+      by.prepend(difficultyBadge(song));
+      if(cloudTab)by.prepend(textSpan(song.hasEdition?'原谱 · 有精校　':'原谱　'));
+    }
     label.append(by);
     const tags=[...new Set([...(song.tags||'').split(/[,，、;；]/).map(s=>s.trim()).filter(Boolean)])];
     let firstCell=name;
@@ -530,8 +598,12 @@ function render() {
         b.disabled=done;actions.append(b);
       }
       actions.append(button('trash-2','移除记录 · '+song.title,()=>removeRecent([song])));
-    }else if(song.reviewOnly){
-      actions.append(button('folder-open','选择对应原谱',()=>matchOriginal(song)));
+    }else if(cloudTab&&song.personalReview){
+      const publish=document.createElement('button');
+      publish.className='edition-manage';
+      publish.textContent=song.personalReview.held?'下架原因':song.personalReview.publicationId?'管理发布':'发布精校';
+      publish.onclick=()=>editions({write:true,sha:song.sha,account:song.account,title:song.title,digest:song.personalReview.digest});
+      actions.append(publish);
     }else{
       const memberships=collections.byId(song.id);
       const liked=!!memberships.length;
@@ -561,7 +633,7 @@ function render() {
     }
     const formatCell=textSpan('');
     formatCell.append(textSpan(format));
-    const type=recent?new Date(song.time).toLocaleDateString('zh-CN'):mine||grouped?song.reviewOnly?'仅精校':song.catalog?'在线谱':'个人云谱':song.tracks?song.tracks+' 轨':'—';
+    const type=recent?new Date(song.time).toLocaleDateString('zh-CN'):mine||grouped?song.personalReview?'精校数据':song.catalog?'在线谱':'个人云谱':song.tracks?song.tracks+' 轨':'—';
     const version=textSpan(type);
     if(work){
       const peek=document.createElement('button');
@@ -576,7 +648,7 @@ function render() {
   }
   const empty=!items.length;
   el('empty-state').hidden=!empty;
-  document.querySelector('.row.legend').hidden=empty;
+  document.querySelector('.row.legend').hidden=empty||marked;
   if(empty) {
     const newShelf=grouped && !collections.shelf();
     const noSongs=grouped && !collections.shelf()?.ids.length;
@@ -588,7 +660,11 @@ function render() {
     const online=()=>selectLibrary(false);
     if(!owner&&(grouped||mine&&!recent)){
       empty('登录后使用'+tabs[personalTab],'在不同设备上同步你的曲谱、收藏和歌单。','登录',()=>el('account').click());
-    }else if(cloudStatus&&(grouped||mine&&!recent)){
+    }else if(marked&&marks.failure){
+      empty('标签未能同步',marks.failure,'重试',marks.reload);
+    }else if(marked&&!catalog.length){
+      empty('还没有播放标签','打开曲谱，点节拍器旁的「标签」，记下想反复练习的位置。','浏览在线谱库',online);
+    }else if(!marked&&cloudStatus&&(grouped||mine&&!recent)){
       empty('云端数据未加载',cloudStatus,'重试',reloadPersonal);
     }else if(newShelf){
       empty('创建你的第一张歌单','按乐队、演出或练习计划整理曲谱。','新建歌单',()=>el('create-list').click());
@@ -636,26 +712,39 @@ async function download(song,control) {
   control.disabled = true;
   try {
     const file = await getFile(song);
-    saveFile(file.blob,file.filename);
-    message('已发起下载');
-  } catch { message('暂时无法下载，请检查网络或稍后再试。'); }
+    if(await wallet.save(song,'original',file.blob,file.filename))message('已发起下载');
+  } catch(e) { message(e.message||'暂时无法下载，请检查网络或稍后再试。'); }
   finally { control.disabled=false; }
 }
+let returnToCatalog=null;
+function setReaderReturn(restore){
+  returnToCatalog=restore;
+  for(const id of ['back','reader-back']){
+    const button=el(id);
+    button.title=restore?'返回曲谱管理':'返回曲库';
+    button.setAttribute('aria-label',button.title);
+    button.querySelector('span').textContent=restore?'返回管理':'返回';
+  }
+}
 function closeReader() {
+  setReaderReturn(null);
   cancelPrecount();
   rehearsal.punch.reset();
   visuals.reset();
-  el('review-box').close();el('download-box').close();
+  el('edition-box').close();el('review-box').close();el('download-box').close();
   community.reset();
   session++;
   band?.cancelKeys?.();
   band?.structure?.dispose();
+  band?.picker?.dispose();
+  band?.layout?.dispose();
   api?.destroy();
   api=null;
   band=null;
   if (pdfUrl) URL.revokeObjectURL(pdfUrl);
   pdfUrl=null;
   current=null;
+  marks.sync();el('mark-source').close();el('mark-box').close();
   el('paper').replaceChildren();
   focusScore(false);
   el('reader').hidden=true;
@@ -1282,6 +1371,7 @@ function displayProgress(position) {
   if (band.seeking) return;
   if (Number.isFinite(position.currentTick) && api.tickCache) {
     const {index,offset}=playingPosition(api.tickCache.masterBars,position.currentTick);
+    band.layout.follow(index,false,position.currentTick);
     visuals.sync(index,offset);
     displayKey(index,offset);
   }
@@ -1390,9 +1480,12 @@ el('count-in').onchange=()=>{
   cancelPrecount();api.countInVolume=0;
   refreshTools();
 };
-function applyLoop() {
+function applyLoop(exact=null) {
+  band.picker?.cancel();
   let range=null;
-  if (el('loop').checked) {
+  if(el('loop').checked&&exact){
+    range={startTick:exact.startTick,endTick:exact.endTick};
+  }else if (el('loop').checked) {
     const bars=api.tickCache?.masterBars ?? [];
     const from=Number(el('loop-from').value)-1, to=Number(el('loop-to').value)-1;
     const start=bars.findIndex(b=>b.masterBar.index===from);
@@ -1404,13 +1497,15 @@ function applyLoop() {
   }
   // Keep a click on the score from silently clearing the selected measures.
   api.settings.player.resetPlaybackRangeOnClick=!range;
-  api.settings.player.enablePlaybackRangeSelection=!range && !rehearsal.linked;
+  api.settings.player.enablePlaybackRangeSelection=!rehearsal.linked;
+  band.exactLoop=exact?range:null;
+  el('loop').toggleAttribute('data-exact',!!band.exactLoop);
   // alphaTab seeks to range.startTick on assignment. A whole-song loop must
   // keep a musician's chosen starting position, including inside a repeat.
   const tick=api.tickPosition;
   api.isLooping=!!range;
   api.playbackRange=range;
-  if(range&&+el('loop-from').value===1&&+el('loop-to').value===api.score.masterBars.length&&
+  if(!exact&&range&&+el('loop-from').value===1&&+el('loop-to').value===api.score.masterBars.length&&
      tick>range.startTick&&tick<range.endTick)api.tickPosition=tick;
   refreshTools();
   band.structure?.syncLoop(true);
@@ -1422,9 +1517,13 @@ function seekSection(start) {
   if (api.playbackRange && !el('loop').checked) api.playbackRange=null;
   jumpToBar(start);
   if (band.barIndex!==start) return;
+  revealMeasure(start);
+}
+function revealMeasure(start){
+  band.layout.follow(start,true);
   const target=api.boundsLookup?.staffSystems?.find(s=>s.bars.some(b=>b.index===start));
   if (target) {
-    const y=el('paper').getBoundingClientRect().top+target.visualBounds.y;
+    const y=el('paper').getBoundingClientRect().top+target.visualBounds.y-el('paper').scrollTop;
     const top=el('controls').offsetHeight+24;
     if (y<top || y>window.innerHeight-150) window.scrollBy(0,y-top);
   }
@@ -1436,7 +1535,7 @@ function sectionLoop(start,end) {
   el('loop').checked=start!==null;
   applyLoop();
 }
-el('loop').onchange=applyLoop;
+el('loop').onchange=()=>applyLoop();
 for (const id of ['loop-from','loop-to']) el(id).onchange=()=>{
   const field=el(id);
   field.value=Math.min(Number(field.max),Math.max(1,Math.round(Number(field.value)||1)));
@@ -1464,6 +1563,7 @@ function loadAnalysis(score,review){
     seek:seekSection,loop:sectionLoop
   });
   const banner=el('review-banner');
+  el('review-revert').hidden=!band.previewEdition;
   banner.hidden=!review&&!band.context.offlineReview;
   banner.querySelector('span').textContent=band.context.offlineReview?'云精校暂不可用，已打开本地原谱。重新打开可重试，当前不会写入云端。':review?'已自动应用精校 · '+(band.context.guestCopy?'本机记录':band.context.scope):'';
   el('review-open').classList.toggle('locked',!!review);
@@ -1478,7 +1578,7 @@ function loadAnalysis(score,review){
 async function prepareFile(bytes,file,fromRoom=false){
   const score=parseScore(bytes,file.ext);
   const sha256=await fileKey(file.blob,bytes);
-  let ref,scope,extra,editable=false,guestCopy=false;
+  let ref,scope,extra,digest=null,editable=false,guestCopy=false;
   if(fromRoom){
     scope='排练室';
     extra=file.roomExtra;
@@ -1492,7 +1592,7 @@ async function prepareFile(bytes,file,fromRoom=false){
     if(ref){
       const local=!!ref.account&&file.id?.startsWith('local:')&&!file.cloud&&!file.catalog&&!file.asset;
       try{
-        ({extra,editable}=await hubRequest('extra',ref,undefined,local?4000:undefined));
+        ({extra,editable,digest}=await hubRequest('extra',ref,undefined,local?4000:undefined));
         if(local&&extra)extra=validateExtra(extra,sha256,score.masterBars);
       }catch(err){
         if(!local)throw new EditionError('精校数据读取失败，请重试。'+err.message);
@@ -1510,19 +1610,34 @@ async function prepareFile(bytes,file,fromRoom=false){
     }
   }
   const review=extra?validateExtra(extra,sha256,score.masterBars):null;
-  return {score,review,context:{sha256,scope,ref,editable,guestCopy}};
+  return {score,review,context:{sha256,scope,ref,editable,guestCopy,digest}};
 }
-async function saveExtra(ctx,extra){
+async function saveExtra(ctx,extra,publication){
   if(!ctx.editable)throw Error('当前曲谱只读。');
   if(ctx.ref){
-    await hubRequest('extra-save',{...ctx.ref,extra,title:ctx.title});
+    const result=await hubRequest('extra-save',{...ctx.ref,extra,title:ctx.title,publication});
+    if(ctx.owner===band&&ctx.ref.account&&band.context.ref?.account===ctx.ref.account)band.context.digest=result.digest;
     if(ctx.ref.account&&ctx.ref.account===owner)await reloadPersonal();
   }
   else await localExtra(ctx.sha256,extra);
   if(ctx.ref?.band)community.refresh().catch(()=>{});
 }
 el('review-inspect').onclick=()=>el('review-open').click();
+el('review-revert').onclick=()=>{
+  if(!band?.previewEdition)return;
+  const previous=band.previewEdition.previous;
+  band.previewEdition=null;
+  loadAnalysis(parseScore(band.bytes,band.originalExt),previous);
+};
 reviewEditor({
+  editions,
+  apply(ctx,extra,author){
+    if(ctx.owner!==band||rehearsal.active)throw Error('请退出排练室后再应用社区精校。');
+    const clean=validateExtra(extra,ctx.sha256,ctx.bars);
+    band.previewEdition??={previous:band.review};
+    loadAnalysis(api.score,clean);
+    el('review-banner').querySelector('span').textContent='已应用 '+author+' 的精校 · 仅本次';
+  },
   start(){
     if(!band || !api?.score)return;
     if(band.keyMode==='pending')return message('调性还在分析中，请稍后再校对。');
@@ -1530,12 +1645,15 @@ reviewEditor({
     const raw={ext:band.originalExt,keys:band.keys,timeline:band.chords.timeline,...band.structure.snapshot()};
     try{
       return {owner:band,bars,index:band.barIndex??0,draft:validateReview(raw,bars),
-        ...band.context,title:current.title,personalCopy:!band.context.ref?.account&&community.account(),
-        fixed:!!band.review,canReset:!!band.review&&band.context.editable};
+        ...band.context,title:el('title').textContent||current.title,personalCopy:!band.context.ref?.account&&community.account(),
+        account:owner,track:+el('track').value,original:()=>parseScore(band.bytes,band.originalExt),
+        community:!rehearsal.active,preview:!!band.previewEdition,
+        fixed:!!band.review,canReset:!!band.review&&!band.previewEdition&&band.context.editable};
     }catch{message('当前曲谱包含无法保存的标注，请检查小节和段落。');}
   },
-  async commit(ctx,exportOnly,personalCopy){
-    if(ctx.owner!==band)return;
+  async commit(ctx,exportOnly,personalCopy,publication){
+    if(ctx.owner!==band)throw Error('曲谱已切换，请重新打开');
+    if(publication&&(!ctx.ref?.account||owner!==ctx.ref.account))throw Error('请在个人曲谱中发布精校');
     const extra=validateExtra({...ctx.draft,sha256:ctx.sha256},ctx.sha256,ctx.bars);
     if(exportOnly){
       saveFile(new Blob([JSON.stringify(extra)],{type:'application/json'}),current.title+'.riffroom.json');
@@ -1546,8 +1664,9 @@ reviewEditor({
       await saveExtra({...ctx,editable:true,ref:{account:ctx.personalCopy,sha256:ctx.sha256}},extra);
       message('已保存到个人云，当前共享曲谱保持不变。');return;
     }
-    await saveExtra(ctx,extra);
+    await saveExtra(ctx,extra,publication);
     if(ctx.owner!==band)return;
+    band.previewEdition=null;
     band.context.guestCopy=false;
     loadAnalysis(api.score,extra);
     el('review-banner').querySelector('span').textContent='已保存并应用精校 · '+ctx.scope;
@@ -1581,6 +1700,7 @@ function mountScore(score,bytes,config,review,context) {
   el('loop-from').value=1;
   el('loop-from').max=el('loop-to').max=el('loop-to').value=score.masterBars.length;
   el('loop').checked=el('count-in').checked=false;
+  el('loop').removeAttribute('data-exact');
   togglePanel('practice',false);
   togglePanel('annotation',false);
   refreshTools();
@@ -1610,6 +1730,7 @@ function mountScore(score,bytes,config,review,context) {
     player:{enablePlayer:true,soundFont:'/alpha/dist/soundfont/sonivox.sf2',enableCursor:true,enableUserInteraction:true}
   });
   api=instance;
+  band.layout=scoreLayout(api,readPref('layout','vertical'),value=>writePref('layout',value));
   updateScrollOffset();
   const elements=instance.settings.notation.elements;
   elements.set(alphaTab.NotationElement.EffectChordNames,false);
@@ -1618,7 +1739,32 @@ function mountScore(score,bytes,config,review,context) {
   elements.set(alphaTab.NotationElement.ScoreTitle,false);
   elements.set(alphaTab.NotationElement.ScoreArtist,false);
   updateChordDisplay();
+  // alphaTab normalizes both drag directions to a beat-accurate range before beatMouseUp.
+  band.picker=loopPicker(instance,acceptSelection,()=>band.midiReady&&!rehearsal.linked&&!rehearsal.punch.active);
+  let beforeDrag;
+  instance.beatMouseDown.on(()=>{beforeDrag=instance.playbackRange;});
+  instance.beatMouseUp.on(()=>{
+    if(api!==instance||!band.midiReady||rehearsal.linked||rehearsal.punch.active)return;
+    const range=instance.playbackRange;
+    if(!range||range.endTick<=range.startTick||
+      (range.startTick===beforeDrag?.startTick&&range.endTick===beforeDrag.endTick))return;
+    acceptSelection(range);
+  });
+  function acceptSelection(range){
+    const bars=instance.tickCache.masterBars;
+    const from=playingPosition(bars,range.startTick).index,to=playingPosition(bars,range.endTick-1).index;
+    el('loop-from').value=Math.min(from,to)+1;
+    el('loop-to').value=Math.max(from,to)+1;
+    el('loop').checked=true;
+    cancelPrecount();
+    applyLoop(range);
+  }
+  let pendingMark=current.startMark,scrollMark=null;
   instance.postRenderFinished.on(()=>{
+    if(api!==instance)return;
+    band.picker.cancel();
+    band.layout.arrange();
+    if(api===instance&&scrollMark!==null){revealMeasure(scrollMark);scrollMark=null;}
     if (api===instance && !band.layer.hidden) paintChords(band.layer,instance.boundsLookup,band.overlay,annotations);
   });
   el('play').disabled=true;
@@ -1635,6 +1781,7 @@ function mountScore(score,bytes,config,review,context) {
     displayProgress(position);
     const resume = band.resume;
     band.resume=null;band.midiReady=true;
+    marks.sync();
     refreshTones();
     if (!resume) {
       instance.playbackSpeed=Number(el('speed').value);
@@ -1645,6 +1792,11 @@ function mountScore(score,bytes,config,review,context) {
         }
       }
       syncMix();
+      if(pendingMark){
+        const mark=pendingMark;pendingMark=null;
+        if(!instance.boundsLookup?.staffSystems?.length)scrollMark=mark.bar-1;
+        seekMarker(mark);
+      }
       return;
     }
     instance.playbackSpeed=Number(el('speed').value);
@@ -1653,7 +1805,7 @@ function mountScore(score,bytes,config,review,context) {
     if('range' in resume){
       instance.isLooping=resume.loop;
       instance.playbackRange=range=resume.range;
-    }else if(el('loop').checked)range=applyLoop();
+    }else if(el('loop').checked)range=applyLoop(band.exactLoop);
     if (!range || (resume.tick>=range.startTick && resume.tick<range.endTick)) instance.tickPosition=resume.tick;
     if (resume.play) {
       // Automatic continuation after re-rendering is not a new count-in.
@@ -1674,7 +1826,9 @@ function parseScore(bytes,ext) {
   return score;
 }
 let libraryScroll=0;
-async function show(song,fromRoom=false,prepared=null,sourceBytes=null) {
+async function show(song,fromRoom=false,prepared=null,sourceBytes=null,preview=null) {
+  if(preview&&rehearsal.active)throw Error('请先退出排练室，再单独查看管理曲谱。');
+  if(song.startMark&&rehearsal.active)return message('请先退出排练室，再打开个人标签。');
   if(rehearsal.active && !fromRoom) return rehearsal.select(song);
   if(!fromRoom&&!el('library').hidden)libraryScroll=window.scrollY;
   closeReader();
@@ -1699,8 +1853,12 @@ async function show(song,fromRoom=false,prepared=null,sourceBytes=null) {
     el('source-rank').replaceChildren(difficultyBadge(file),textSpan('轨道可独立简化'));
     const space=file.band?await community.load(file).catch(()=>null):null;
     if(token!==session)return;
+    if(preview){
+      if(!preview.enter())return;
+      setReaderReturn(preview.restore);
+    }
     current=file;
-    if(file.catalog&&!fromRoom)hubRequest('score-open',{id:file.catalogId||file.songId||file.id}).catch(()=>{});
+    if(file.catalog&&!fromRoom&&!preview)hubRequest('score-open',{id:file.catalogId||file.songId||file.id}).catch(()=>{});
     el('title').textContent=file.title;
     el('song-meta').textContent='';
     el('controls').hidden=pdf;
@@ -1722,13 +1880,17 @@ async function show(song,fromRoom=false,prepared=null,sourceBytes=null) {
     }
     message('');
     el('save').hidden=false;
-    if(!fromRoom){
+    if(!fromRoom&&!preview){
       try{await remember(file);}
       catch{if(token===session)message('已打开，浏览器未能保存最近记录。');}
     }
   } catch (err) {
     if (token!==session) return;
     closeReader();
+    if(preview){
+      if(err instanceof EditionError||err instanceof GtpError)throw err;
+      throw Error(err.status===404?'曲谱暂不可用，请刷新曲谱管理列表。':'无法打开曲谱，请检查网络或原谱文件。');
+    }
     if(err instanceof EditionError||err instanceof GtpError)return message(err.message);
     message(song.blob?'曲谱无法解析，请检查文件格式和内容。':'曲谱加载失败，请检查网络或重新选择乐谱。');
   }
@@ -1743,7 +1905,7 @@ async function fileKey(file,bytes) {
   return hash;
 }
 let fileSelection=0;
-async function openFile(file) {
+async function openFile(file,startMark=null) {
   if (!file) return;
   const ext = file.name.split('.').pop().toLowerCase();
   if (!formats.includes(ext)) return message('支持 Guitar Pro（含 .gtp）、MusicXML、MXL 和 PDF。MuseScore 谱请先导出为 MusicXML。');
@@ -1751,7 +1913,7 @@ async function openFile(file) {
   const bytes=new Uint8Array(await file.arrayBuffer());
   const id='local:'+await fileKey(file,bytes);
   if(token!==session||selection!==fileSelection)return;
-  await show({id,ext,filename:file.name,title:file.name.replace(/\.[^.]+$/,''),instrument:ext==='pdf'?'文档':'',blob:file},false,null,bytes);
+  await show({id,ext,startMark,filename:file.name,title:file.name.replace(/\.[^.]+$/,''),instrument:ext==='pdf'?'文档':'',blob:file},false,null,bytes);
 }
 el('pick').onchange=event=>{
   const file=event.target.files[0];
@@ -1773,7 +1935,10 @@ document.addEventListener('keydown',e=>{
 });
 el('back').onclick=el('reader-back').onclick=()=>{
   cancelPrecount();
-  if(rehearsal.active)rehearsal.browse();else {closeReader();window.scrollTo(0,libraryScroll);}
+  if(rehearsal.active)return rehearsal.browse();
+  const restore=returnToCatalog;
+  closeReader();window.scrollTo(0,libraryScroll);
+  restore?.();
 };
 new IntersectionObserver(([item])=>{el('reader-back').hidden=item.isIntersecting;})
   .observe(document.querySelector('header'));
@@ -1784,13 +1949,14 @@ el('save').onclick=()=>{
   el('export-band').hidden=!band;
   el('download-levels').textContent=band?band.levels.map((level,i)=>(api.score?.tracks[i]?.name||'轨道 '+(i+1))+' · '+grades[level]).join(' / '):'';
   el('download-note').textContent=band?'当前难度以 GP 格式保存所有轨道，包含变调，不含试听音色、混音、录音或精校标注。':'PDF 仅支持下载原谱。';
+  if(wallet.paid(current))el('download-note').textContent+=' 每次下载需 10 拨片。';
   el('download-box').showModal();
 };
 el('download-original').onclick=()=>{
   el('download-box').close();
   download(current,el('download-original'));
 };
-el('export-band').onclick=()=>{
+el('export-band').onclick=async()=>{
   if(!band)return;
   el('download-box').close();
   try {
@@ -1805,7 +1971,7 @@ el('export-band').onclick=()=>{
     const check=alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes);
     if(check.tracks.length!==score.tracks.length||check.masterBars.length!==score.masterBars.length)throw Error('导出不完整');
     const suffix=band.shift ? signed(band.shift)+'半音' : '';
-    saveFile(new Blob([bytes],{type:'application/octet-stream'}),current.title+'-'+(new Set(band.levels).size===1?grades[band.levels[0]]:'分轨难度')+suffix+'.gp');
+    if(!await wallet.save(current,'arrangement',new Blob([bytes],{type:'application/octet-stream'}),current.title+'-'+(new Set(band.levels).size===1?grades[band.levels[0]]:'分轨难度')+suffix+'.gp'))return;
     message('已导出当前难度组合，包含全部声部。');
   } catch { message('这份曲谱无法导出当前难度，仍可下载原谱。'); }
 };
@@ -1869,6 +2035,7 @@ const community=createCommunity({
     listPicks=rows;render();
   },
   inRoom:()=>rehearsal.active,
+  previewCatalog:(item,preview)=>show(item,false,null,null,preview),
   signOutReader(){rehearsal.leave();closeReader();},
   openTake:(...args)=>rehearsal.punch.open(...args),selectLibrary,savedCount:()=>collectedIds().size,syncAccount,refreshCatalog,
   saveFile,library,loadChoices,searchChoices,personal,collections,show,getFile,fileKey,message,jump:jumpToBar,get band(){return band;},

@@ -46,6 +46,7 @@ assert(readBuild('public/grade.mjs').equals(readFileSync(new URL('../grade.mjs',
 const release=JSON.parse(readBuild('wrangler.json'));
 if(process.env.CNB_EVENT==='tag_push'){
   assert.equal(JSON.parse(readBuild('public/release.json')).tag,releaseTag(process.env));
+  assert(readBuild('public/index.html').includes('name="riffroom-version" content="'+releaseTag(process.env).slice(1)+'"'));
 }
 assert.equal(release.name,config.name);
 assert.deepEqual(release.vars,config.vars);

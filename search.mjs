@@ -84,11 +84,11 @@ export function catalogSearch({db,one,all,transaction,check,label,meta,works}){
   flush();
   let facetCache;
   const changes=db.prepare('SELECT total_changes() writes,(SELECT data_version FROM pragma_data_version) dataVersion');
-  return function browse(d,admin=false){
+  function browse(d,admin=false,capture=null){
     const optional=(s,n)=>s==null||s===''?'':label(s,n);
     const q=norm(optional(d.q,80)),genre=optional(d.genre,12),tag=norm(optional(d.tag,150));
     const limit=d.limit??30,offset=d.offset??0;
-    check(Number.isSafeInteger(limit)&&limit>0&&limit<=100&&Number.isSafeInteger(offset)&&offset>=0);
+    check(Number.isSafeInteger(limit)&&limit>0&&limit<=(admin?300:100)&&Number.isSafeInteger(offset)&&offset>=0);
     const filters=[admin?'1':'c.active=1'],args=[],order=[];
     let from=' FROM catalog c';
     const missing="(c.author='待补充' OR c.source IN ('手动导入','待补充') OR c.difficulty=0 OR trim(c.tags)='')";
@@ -117,7 +117,7 @@ export function catalogSearch({db,one,all,transaction,check,label,meta,works}){
     if(d.playable)filters.push("c.ext!='pdf'");
     if(d.id!==undefined){filters.push('c.id=?');args.push(label(d.id,120));}
     if(d.ids!==undefined){
-      check(Array.isArray(d.ids)&&d.ids.length>0&&d.ids.length<=100);
+      check(Array.isArray(d.ids)&&d.ids.length>0&&d.ids.length<=(admin?300:100));
       filters.push('c.id IN ('+d.ids.map(()=>'?').join(',')+')');
       args.push(...d.ids.map(id=>label(id,120)));
     }
@@ -147,6 +147,7 @@ export function catalogSearch({db,one,all,transaction,check,label,meta,works}){
       if(d.workId){filters.push('w.id=?');args.push(label(d.workId,48));}
       if(d.artistId){filters.push('w.artist=?');args.push(label(d.artistId,48));}
     }
+    if(admin&&capture)return capture(from,filters.join(' AND '),args);
     const where=from+' WHERE '+filters.join(' AND ');
     const total=one((grouped?'SELECT count(DISTINCT e.work) n':'SELECT count(*) n')+where,...args).n;
     const rank=q&&!(admin&&d.sort)?'lower(c.title)=? DESC,instr(lower(c.title),?)=1 DESC,':'';
@@ -176,5 +177,7 @@ export function catalogSearch({db,one,all,transaction,check,label,meta,works}){
       result.tags=facetCache.tags;
     }
     return result;
-  };
+  }
+  browse.refreshIndex=()=>{works.sync();flush();};
+  return browse;
 }

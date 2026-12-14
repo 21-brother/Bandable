@@ -22,7 +22,7 @@ const draw=personalPanel({owner:()=>user,login:()=>login++,select(){},upload:asy
 }});
 const view=()=>draw(0,[0,0,0,0],{quota:20*1048576,bytes:0});
 view();
-assert.deepEqual(get('personal-tabs').children.map(b=>Number(b.dataset.tab)),[1,3,0,2]);
+assert.deepEqual(get('personal-tabs').children.map(b=>Number(b.dataset.tab)),[1,3,4,0,2]);
 assert(!get('cloud-storage').hidden);
 draw(1,[0,5,0,1]);
 assert(get('cloud-storage').hidden);

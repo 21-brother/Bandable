@@ -19,7 +19,7 @@ export function registrationForm(request){
   let epoch=0,challenge,widget,token='';
   const box=el('account-box'),check=el('signup-check'),submit=el('signup-submit');
   const input=el('captcha-code'),status=el('captcha-message'),retry=el('captcha-retry');
-  const invite=el('signup-code'),notice=el('signup-notice');
+  const invite=el('signup-code'),notice=el('signup-notice'),inviter=el('signup-inviter');
   let policy={mode:'open'};
   function update(info){
     if(info)policy=info;
@@ -30,6 +30,8 @@ export function registrationForm(request){
     notice.hidden=!closed&&!invited;
     notice.textContent=notice.hidden?'':policy.message||(closed?'暂时关闭注册，请稍后再试。':'目前仅限受邀用户注册，请向平台管理员获取邀请码。');
     el('signup-code-field').hidden=invite.disabled=!active||!invited;
+    el('inviter-field').hidden=inviter.disabled=!active||!policy.referrals;
+    if(inviter.disabled)inviter.value='';
     invite.required=!invite.disabled;
     if(invite.disabled)invite.value='';
     if(closed&&active)mode(false);
@@ -92,7 +94,7 @@ export function registrationForm(request){
     clear();box.querySelector('.hub-error')?.remove();
     nickname.required=signup;
     el('nickname-field').hidden=nickname.disabled=!signup;
-    el('account-name').placeholder=signup?'唯一，仅用于登录':'请输入登录用户名';
+    el('account-name').placeholder=signup?'唯一，不公开显示':'请输入登录用户名';
     el('account-hint').textContent=signup?'用户名不能重复。昵称可以修改，不影响登录。':'使用用户名和密码登录。旧账号仍可用原登录名。';
     el('account-title').textContent=signup?'注册乐队有谱账号':'乐队有谱账号';
     el('login').hidden=el('login').disabled=el('register').hidden=signup;
@@ -109,6 +111,7 @@ export function registrationForm(request){
     if(!challenge||submit.disabled)throw Error('请先完成注册验证');
     const proof=challenge.type==='image'?{captchaId:challenge.id,captchaCode:input.value}:{turnstileToken:token};
     if(!invite.disabled)proof.signupCode=invite.value.trim();
+    if(!inviter.disabled&&inviter.value.trim())proof.inviterUsername=inviter.value.trim();
     return proof;
   }};
 }

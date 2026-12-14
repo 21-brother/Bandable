@@ -1,6 +1,6 @@
 const el=id=>document.getElementById(id);
 const node=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text});
-const labels={'score-error':'曲谱错误',violation:'举报违规',other:'其他反馈',submission:'曲谱投稿',score:'曲谱',event:'接口日志',history:'曲库变更',success:'成功',failed:'失败',withdrawn:'已撤回',rejected:'已驳回',ticket:'反馈与举报',user:'用户',list:'公开歌单',post:'招募',feedback:'意见反馈',log:'操作日志',
+const labels={startup:'启动公告',release:'更新公告',edition:'社区精校','score-error':'曲谱错误',violation:'举报违规',other:'其他反馈',submission:'曲谱投稿',score:'曲谱',event:'接口日志',history:'曲库变更',success:'成功',failed:'失败',withdrawn:'已撤回',rejected:'已驳回',ticket:'反馈与举报',user:'用户',list:'公开歌单',post:'招募',feedback:'意见反馈',log:'操作日志',
   draft:'未上架',trash:'回收站',active:'正常',banned:'已封禁',approved:'已通过',hidden:'已下架',pending:'待处理',resolved:'已处理',dismissed:'已驳回'};
 const date=at=>new Date(at).toLocaleString('zh-CN',{hour12:false});
 // This is a per-tab display preference. The server remains the authority on permissions.
@@ -173,12 +173,127 @@ export function createSupport({app,view,redraw,home,login,button,open,run,refres
   });
   filter.onchange=run(()=>{offset=0;return load();});
   el('list-manage').onclick=run(()=>select('list'));
+  el('bulletin-manage').onclick=run(()=>bulletin());
+  el('startup-manage').onclick=run(()=>bulletin(null,true));
+  async function bulletin(recipient,startup=false){
+    const account=user,dialog=el('bulletin-box'),form=el('bulletin-form'),list=el('bulletin-list'),status=el('bulletin-status');
+    const valid=()=>account===user&&view.staff(home().me)&&home().me.role==='super';
+    if(!valid())return;
+    const version=form.elements.version,subject=form.elements.subject,body=form.elements.body;
+    const current=document.querySelector('meta[name="riffroom-version"]').content;
+    const send=form.querySelector('button');
+    let items=[];
+    function reset(){
+      form.reset();
+      version.disabled=el('bulletin-version').hidden=!!recipient||startup;
+      version.readOnly=false;
+      send.textContent=recipient?'发送消息':'发布公告';
+    }
+    function paint(data){
+      items=data.items;
+      list.replaceChildren();
+      for(const item of items){
+        const line=node('article','');
+        line.append(node('strong','v'+item.version+' · '+item.title),button('编辑',()=>{
+          version.value=item.version;version.readOnly=true;
+          subject.value=item.title;body.value=item.body;
+          send.textContent='更新公告';status.textContent='';subject.focus();
+        }),button('撤回',async()=>{
+          if(!valid()||!confirm('撤回 v'+item.version+' 的公告？后续登录时将不再弹出。'))return;
+          const data=await request('release-withdraw',{account,version:item.version,previous:item.at});
+          if(!valid()||!dialog.open)return;
+          paint(data);reset();status.textContent='已撤回 v'+item.version+' 的公告';
+        }));
+        list.append(line);
+      }
+    }
+    let previous=null;
+    function paintStartup({note}){
+      previous=note?.at??null;
+      subject.value=note?.title??'';
+      body.value=note?.body??'';
+      send.textContent=note?'保存并更新':'发布启动公告';
+      status.textContent=note?'已启用 · '+date(note.at)+' 发布':'未启用 · 不会弹出启动公告';
+      list.replaceChildren();
+      if(note){
+        const line=node('article','');
+        line.append(node('strong','正在向所有访客展示'),button('撤回',async()=>{
+          if(!valid()||!confirm('撤回启动公告？之后打开网站将不再弹出。'))return;
+          const data=await request('startup-withdraw',{account,previous});
+          if(valid()&&dialog.open)paintStartup(data);
+        }));
+        list.append(line);
+      }
+    }
+    el('bulletin-title').textContent=recipient?'发系统消息':startup?'启动公告':'更新公告';
+    el('bulletin-hint').textContent=recipient?'仅发送给 '+recipient.name+'，消息会保存在对方的消息中心。':
+      startup?'所有人每次打开或刷新网站都会看到，包括未登录访客。撤回后停止显示。':
+      '当前网页 v'+current+'。请在新版上线前发布公告。账号首次登录对应版本时弹出一次，修改公告不会重复弹出。';
+    reset();list.replaceChildren();status.textContent='';
+    if(startup)paintStartup(await request('startup-get',{account}));
+    else if(!recipient)paint(await request('release-list',{account}));
+    if(!valid())return;
+    form.onsubmit=run(async()=>{
+      if(!valid())return;
+      dialog.querySelector('.hub-error')?.remove();
+      const text={account,title:subject.value.trim(),body:body.value.trim()};
+      if(!text.title||!text.body)throw Error('请填写标题和正文');
+      if(recipient){
+        if(!confirm('将这条系统消息发送给 '+recipient.name+'？'))return;
+        await request('system-send',{...text,target:recipient.id,name:recipient.name});
+        if(valid()){dialog.close();app.message('系统消息已发送');}
+        return;
+      }
+      if(startup){
+        if(!confirm('向所有访客发布这条启动公告？'))return;
+        const data=await request('startup-publish',{...text,previous});
+        if(valid()&&dialog.open)paintStartup(data);
+        return;
+      }
+      const tag=version.value.trim().replace(/^v/,'');
+      const existing=items.find(r=>r.version===tag);
+      if(!confirm((existing?'更新':'发布')+' v'+tag+' 的更新公告？'))return;
+      const data=await request('release-publish',{...text,version:tag,previous:existing?.at??null});
+      if(!valid()||!dialog.open)return;
+      paint(data);reset();status.textContent='已发布 v'+tag+' 的公告';
+    });
+    open('bulletin-box');
+    (recipient||startup?subject:version).focus();
+  }
+  function grant(row){
+    const account=user,dialog=el('pick-grant'),form=el('grant-form');
+    if(!view.staff(home().me)||home().me.role!=='super')return;
+    const receipt=Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,'0')).join('');
+    const {amount,reason}=form.elements;
+    form.reset();
+    el('grant-recipient').textContent='接收人 · '+row.name;
+    amount.oninput=()=>{
+      el('grant-total').textContent='当前余额 '+row.picks+' 拨片'+
+        (amount.validity.valid?' · 发放后预计 '+(row.picks+amount.valueAsNumber)+' 拨片':'');
+    };
+    amount.oninput();
+    form.onsubmit=run(async()=>{
+      if(!view.staff(home().me)||user!==account||home().me.role!=='super')return;
+      const value=amount.valueAsNumber,note=reason.value.trim();
+      if(!note)throw Error('请填写发放原因');
+      if(!confirm('确认向「'+row.name+'」发放 '+value+' 个拨片？\n'+note))return;
+      dialog.inert=true;
+      try{
+        const result=await request('pick-grant',{account,receipt,target:row.id,name:row.name,amount:value,reason:note});
+        if(user!==account)return;
+        dialog.close();
+        app.message('已发放 '+value+' 拨片 · 对方余额 '+result.balance);
+        await load();await refresh();
+      }finally{dialog.inert=false;}
+    });
+    open('pick-grant');amount.focus();
+  }
   function decision(row,action,text){
     return button(text,()=>{
       const box=el('decision-box'),reason=el('decision-reason'),type=kind;
       el('decision-title').textContent=text+' · '+row.name;
       reason.value=action==='approved'?'审核通过':'';
-      reason.placeholder=['ticket','submission'].includes(type)?'回复将对提交者可见':'填写原因，封禁原因会在登录时显示';
+      reason.placeholder=type==='edition'?'请输入处理原因，下架原因会向发布者展示':['ticket','submission'].includes(type)?'回复将对提交者可见':'填写原因，封禁原因会在登录时显示';
       box.querySelector('form').onsubmit=run(async()=>{
         if(type==='submission'){
           const confirmed=action==='approved';
@@ -187,7 +302,7 @@ export function createSupport({app,view,redraw,home,login,button,open,run,refres
         }else await request('moderate',{revision:row.revision,kind:type,target:row.id,decision:action,previous:row.state,
           updated:row.updated,name:row.name,detail:row.detail,reason:reason.value});
         box.close();await load();await refresh();
-        if(['submission','score'].includes(type))await app.refreshCatalog();
+        if(['submission','score','edition'].includes(type))await app.refreshCatalog();
       });
       open('decision-box');
     });
@@ -195,7 +310,7 @@ export function createSupport({app,view,redraw,home,login,button,open,run,refres
   function card(row){
     const item=node('article',''),buttons=node('div','');
     item.dataset.state=row.state;
-    const badge=node('span',kind==='score'&&row.state==='approved'?'已上架':labels[row.state]||row.state);badge.className='audit-status';
+    const badge=node('span',['score','edition'].includes(kind)&&row.state==='approved'?'已上架':labels[row.state]||row.state);badge.className='audit-status';
     item.append(badge,node('strong',row.name),node('small',[row.author,labels[row.kind],row.updated&&date(row.updated)].filter(Boolean).join(' · ')),
       node('p',kind==='submission'?['投稿人 '+row.submitter,row.instrument,row.ext.toUpperCase(),row.difficulty?'难度 '+row.difficulty:'',row.tags].filter(Boolean).join(' · '):row.detail||row.id));
     if(row.reply)item.append(node('p',row.reply));
@@ -219,14 +334,33 @@ export function createSupport({app,view,redraw,home,login,button,open,run,refres
       if(row.state==='approved')buttons.append(decision(row,'hidden','移入回收站'));
       else buttons.append(node('small','恢复上架请到「管理在线谱库」核对授权'));
       buttons.append(button('投稿来源',()=>select('submission',row.id)));
+    }else if(kind==='edition'){
+      item.append(node('small','不准确 '+row.inaccurate+' · 待处理举报 '+row.reports+' · 点赞 '+row.likes));
+      buttons.append(go('user',row.uid));
+      if(row.state==='approved'){
+        buttons.append(button('查看精校数据',async()=>{
+          const {extra}=await request('edition-read',{id:row.id,sha256:row.sha,revision:row.revision});
+          const preview=el('edition-inspection');
+          preview.querySelector('h2').textContent=row.name;
+          preview.querySelector('pre').textContent=JSON.stringify(extra,null,2);
+          open('edition-inspection');
+        }),decision(row,'hidden','下架精校'));
+      }else buttons.append(decision(row,'approved',row.revision?'恢复精校':'允许重新发布'));
     }else if(kind==='event'){
       // Audit events are read-only.
     }else if(['ticket','log','history'].includes(kind)){
-      if(row.target)buttons.append(go(['other','score-error','violation'].includes(row.kind)?'score':row.kind,row.target));
+      if(row.target&&!['release','startup'].includes(row.kind))buttons.append(go(['other','score-error','violation'].includes(row.kind)?'score':row.kind,row.target));
       if(row.state==='pending')buttons.append(decision(row,'resolved','处理并回复'),decision(row,'dismissed','驳回'));
     }else if(kind==='user'){
       item.append(node('p',names[row.role]+' · '+usage(row)+(row.custom==null?' · 跟随默认':' · 单独设置')));
-      if(home().me?.role==='super')buttons.append(button('权限与额度',()=>policy(row)));
+      if(home().me?.role==='super'){
+        buttons.append(button('权限与额度',()=>policy(row)));
+        if(home().bulletins)buttons.append(button('发系统消息',()=>bulletin(row)));
+        if(Number.isInteger(row.picks)){
+          item.append(node('small','拨片余额 '+row.picks));
+          buttons.append(button('发放拨片',()=>grant(row)));
+        }
+      }
       if(!row.protected)buttons.append(row.state==='active'?decision(row,'banned','封禁'):decision(row,'active','解除封禁'));
       else if(row.locked)buttons.append(node('small','飞牛指定'));
     }else{
@@ -258,6 +392,7 @@ export function createSupport({app,view,redraw,home,login,button,open,run,refres
     const result=await request('admin',{kind,offset,q:search.value.trim(),filter:kind==='list'?filter.value:undefined});
     if(n!==queryId)return;
     el('audit-tip').textContent=!result.items.length?'没有符合条件的记录':
+      kind==='edition'?'发布后直接可见 · 举报与不准确反馈优先，下架时扣 30 拨片。':
       kind==='post'?'先审后发 · 编辑后需重新审核。审核期间不可申请或批准入队。':
       kind==='list'?'公开后审核 · 通过后超级管理员可置顶，最多 9 个。修改或下架后自动取消置顶。':'第 '+(offset/25+1)+' 页';
     rows.replaceChildren(...result.items.map(card));
@@ -267,9 +402,9 @@ export function createSupport({app,view,redraw,home,login,button,open,run,refres
     el('admin-box').querySelector('.admin-main').scrollTop=0;
   }
   function select(k,q=''){kind=k;search.value=q;filter.value='';offset=0;return load();}
-  for(const k of ['ticket','submission','score','user','list','post','log','history','event']){
+  for(const k of ['ticket','submission','score','edition','user','list','post','log','history','event']){
     const b=button(labels[k],()=>select(k)),icon=node('i','');
-    icon.dataset.lucide=({ticket:'message-square',submission:'inbox',score:'music-2',user:'users',list:'list-music',post:'megaphone',log:'clipboard-list',history:'history',event:'activity'})[k];
+    icon.dataset.lucide=({edition:'book-check',ticket:'message-square',submission:'inbox',score:'music-2',user:'users',list:'list-music',post:'megaphone',log:'clipboard-list',history:'history',event:'activity'})[k];
     b.prepend(icon);b.dataset.kind=k;nav.append(b);
   }
   function switchView(preview){
@@ -300,11 +435,13 @@ export function createSupport({app,view,redraw,home,login,button,open,run,refres
     el('platform-tools').hidden=el('list-manage').hidden=!root;
     roomPolicy.disabled=!Number.isSafeInteger(home().roomVersion);
     el('signup-manage').disabled=!home().registration;
+    el('bulletin-manage').hidden=!root||!home().bulletins;
+    el('startup-manage').hidden=!root||!Object.hasOwn(home(),'startupNote');
     roomPolicy.setAttribute('aria-pressed',String(home().roomsEnabled!==false));
     roomPolicy.querySelector('span').textContent=home().roomsEnabled===false?(home().roomsAllowed?'仅管理员':'已关闭'):'已开放';
     roomPolicy.title=home().roomsEnabled===false?'向所有人开放排练室':'关闭普通用户和访客的排练室入口';
     nav.querySelector('[data-kind="list"]').hidden=root;
-    if(!root||user!==me?.id){panelQuota.close();gate.close();}
+    if(!root||user!==me?.id){panelQuota.close();gate.close();el('pick-grant').close();el('bulletin-box').close();}
     el('account-role').classList.toggle('is-admin',admin);
     el('my-feedback').hidden=el('feedback').hidden=!home().support;
     if(!admin){

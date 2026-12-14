@@ -80,6 +80,19 @@ export function moderation({db,one,all,run,transaction,check,fail,label,key,acce
   `);
   const banned=id=>one('SELECT reason FROM bans WHERE uid=?',id);
   const queries={
+    edition:`SELECT p.id,p.uid,p.sha,p.revision,p.updated,u.name author,
+      coalesce(c.title,nullif(r.title,''),'精校 · '||substr(p.sha,1,8)) name,
+      CASE WHEN h.post IS NULL THEN 'approved' ELSE 'hidden' END state,
+      p.note detail,h.reason reply,
+      (SELECT count(*) FROM edition_votes WHERE post=p.id AND vote='inaccurate') inaccurate,
+      (SELECT count(*) FROM edition_votes WHERE post=p.id AND vote='like') likes,
+      (SELECT count(*) FROM tickets WHERE target=p.id AND kind='edition' AND status='pending') reports
+      FROM edition_posts p JOIN public_users u ON u.id=p.uid
+      LEFT JOIN personal_reviews r ON r.scope='user:'||p.uid AND r.song=p.sha
+      LEFT JOIN catalog c ON c.sha=p.sha LEFT JOIN edition_holds h ON h.post=p.id
+      UNION ALL SELECT h.post,h.uid,h.sha,0,h.updated,u.name,h.title,'hidden','作者已删除精校',h.reason,0,0,0
+        FROM edition_holds h JOIN public_users u ON u.id=h.uid
+        WHERE NOT EXISTS(SELECT 1 FROM edition_posts WHERE id=h.post)`,
     submission:`SELECT s.id,s.uid,s.title name,s.author,x.version,x.arranger,x.transcriber,s.sha,s.ext,s.source,s.rights,s.evidence,s.instrument,s.tags,s.difficulty,s.score,s.created,s.updated,s.state,s.reason reply,u.name submitter,
       EXISTS(SELECT 1 FROM catalog c WHERE lower(c.title)=lower(s.title) AND lower(c.author)=lower(s.author) AND c.sha<>s.sha) similar,
       s.source||' '||s.evidence||' '||s.author||' '||u.name||' '||coalesce(s.score,'') detail FROM submissions s JOIN public_users u ON u.id=s.uid LEFT JOIN submission_credits x ON x.id=s.id`,
@@ -108,9 +121,20 @@ export function moderation({db,one,all,run,transaction,check,fail,label,key,acce
     if(action==='notifications'||action==='notifications-read'){
       if(d.account!==uid)fail(409,'账号已变化，请刷新');
       if(action==='notifications-read'){
-        const {id,through}=d;
-        check((id===undefined)!==(through===undefined)&&Number.isSafeInteger(id??through)&&(id??through)>0);
-        run('UPDATE alerts SET seen=1 WHERE uid=? AND id'+(id?'=':'<=')+'?',uid,id??through);
+        const {id,through,systemThrough}=d;
+        if(d.extended===true&&typeof id==='string'){
+          check(through===undefined&&/^s[1-9][0-9]*$/.test(id)&&Number.isSafeInteger(Number(id.slice(1))));
+          run('UPDATE system_messages SET seen=1 WHERE uid=? AND id=?',uid,Number(id.slice(1)));
+        }else if(d.extended===true&&id===undefined){
+          check([through,systemThrough].every(n=>Number.isSafeInteger(n)&&n>=0));
+          transaction(()=>{
+            run('UPDATE alerts SET seen=1 WHERE uid=? AND id<=?',uid,through);
+            run('UPDATE system_messages SET seen=1 WHERE uid=? AND id<=?',uid,systemThrough);
+          });
+        }else{
+          check((id===undefined)!==(through===undefined)&&Number.isSafeInteger(id??through)&&(id??through)>0);
+          run('UPDATE alerts SET seen=1 WHERE uid=? AND id'+(id?'=':'<=')+'?',uid,id??through);
+        }
       }
       const data=one('SELECT count(*) unread FROM alerts WHERE uid=? AND seen=0',uid);
       if(d.summary!==true)data.items=all(`SELECT a.id,a.kind,a.band,b.name,a.at,a.seen,u.name sender,
@@ -119,6 +143,18 @@ export function moderation({db,one,all,run,transaction,check,fail,label,key,acce
         LEFT JOIN messages m ON m.seq=a.chat LEFT JOIN band_info i ON i.band=a.band
         LEFT JOIN openings o ON o.band=a.band
         WHERE a.uid=? ORDER BY a.id DESC LIMIT 100`,uid);
+      // Older clients only understand band alerts. Each stream has its own read watermark.
+      if(d.extended===true){
+        data.unread+=one('SELECT count(*) n FROM system_messages WHERE uid=? AND seen=0',uid).n;
+        if(data.items){
+          const system=all("SELECT id,'system' kind,title,body,at,seen FROM system_messages WHERE uid=? ORDER BY id DESC LIMIT 100",uid);
+          data.through=data.items[0]?.id??0;
+          data.systemThrough=system[0]?.id??0;
+          for(const row of system)row.id='s'+row.id;
+          data.items.push(...system);
+          data.items.sort((a,b)=>b.at-a.at);
+        }
+      }
       return data;
     }
     if(action==='chat'||action==='chat-send'||action==='notice'){
@@ -138,7 +174,7 @@ export function moderation({db,one,all,run,transaction,check,fail,label,key,acce
     }
     if(action==='my-feedback')return all('SELECT kind,body,at,status,reply FROM tickets WHERE uid=? ORDER BY at DESC LIMIT 30',uid);
     if(action==='feedback'){
-      check(['feedback','post','list','user','score','score-error','other','violation'].includes(kind));
+      check(['feedback','post','list','user','score','edition','score-error','other','violation'].includes(kind));
       let id=kind==='feedback'||(!target&&['other','score-error','violation'].includes(kind))?'':label(target,120);
       if(id&&['score','score-error','other','violation'].includes(kind)){
         check(one('SELECT 1 FROM catalog WHERE id=? AND active=1',id),'曲谱已下架');
@@ -148,7 +184,9 @@ export function moderation({db,one,all,run,transaction,check,fail,label,key,acce
           id=one('SELECT uid FROM handles WHERE ref=?',id)?.uid;
           check(id,'举报对象已不存在');
         }
-        const table={post:'public_posts',list:'public_lists',user:'users'}[kind];
+        if(kind==='edition'&&one("SELECT 1 FROM tickets WHERE uid=? AND target=? AND kind='edition' AND status='pending'",uid,id))
+          fail(409,'已举报，等待管理员处理');
+        const table={edition:'live_editions',post:'public_posts',list:'public_lists',user:'users'}[kind];
         check(one('SELECT 1 FROM '+table+' WHERE id=?',id),'举报对象已不存在');
       }
       if(one('SELECT COUNT(*) n FROM tickets WHERE uid=? AND at>?',uid,now-3600000).n>=10)fail(429,'每小时最多提交 10 次');
@@ -178,19 +216,26 @@ export function moderation({db,one,all,run,transaction,check,fail,label,key,acce
     check(Object.hasOwn(queries,kind));
     if(action==='admin'){
       const q=d.q?label(d.q,80):'',offset=Number.isSafeInteger(d.offset)&&d.offset>0?d.offset:0;
-      const order=kind==='user'?'name,id':['log','event','history'].includes(kind)?'id DESC':"state='pending' DESC,updated DESC,id";
+      const order=kind==='edition'?"state='hidden',reports DESC,inaccurate DESC,updated DESC,id":kind==='user'?'name,id':['log','event','history'].includes(kind)?'id DESC':"state='pending' DESC,updated DESC,id";
       const filter=kind==='list'?({pending:"state='pending'",approved:"state='approved'",hidden:"state='hidden'",pinned:'pin IS NOT NULL'})[d.filter]:null;
-      const fields=kind==='list'?"name||' '||author":"name";
+      const fields=['list','edition'].includes(kind)?"name||' '||author":"name";
       const condition=typeof filter==='string'?' AND '+filter:'';
       const items=all("SELECT * FROM ("+queries[kind]+") WHERE instr(lower("+fields+"||' '||id||' '||coalesce(detail,'')),lower(?))>0"+condition+" ORDER BY "+(kind==='list'?'pin DESC,':'')+order+" LIMIT 26 OFFSET ?",q,offset);
       return {items:items.slice(0,25).map(x=>kind==='user'?{...x,...access.profile(x.id),protected:admin(x.id)}:x),more:items.length>25};
     }
     const {decision}=d,reason=label(d.reason,300);
-    check(['list','post','ticket','user','score'].includes(kind));
+    check(['list','post','ticket','user','score','edition'].includes(kind));
     transaction(()=>{
       const entry=one('SELECT * FROM ('+queries[kind]+') WHERE id=?',label(target,120));
       if(!entry||entry.state!==d.previous)fail(409,'状态已变化，请刷新后再处理');
-      if(kind==='score'){
+      if(kind==='edition'){
+        if(entry.revision!==d.revision||entry.updated!==d.updated)fail(409,'精校已更新，请重新核对');
+        check(decision===(entry.state==='hidden'?'approved':'hidden'));
+        if(decision==='hidden'){
+          run('INSERT INTO edition_holds(post,uid,sha,title,reason,updated) VALUES(?,?,?,?,?,?)',
+            target,entry.uid,entry.sha,entry.name,reason,now);
+        }else run('DELETE FROM edition_holds WHERE post=?',target);
+      }else if(kind==='score'){
         check(decision==='hidden'&&entry.state==='approved','仅可将已上架曲谱移入回收站，恢复请在曲库管理中操作');
         if(entry.revision!==d.revision)fail(409,'原谱信息发生变化，请重新核对');
         run('UPDATE catalog SET active=0,revision=revision+1 WHERE id=?',target);
