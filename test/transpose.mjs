@@ -4,7 +4,7 @@ import * as a from '@coderline/alphatab';
 import {chordMap,shiftedLabel,shiftedKey} from '../web/chords.js';
 import {transposeScore} from '../web/transpose.js';
 
-const bytes=readFileSync(new URL('../web/scores/coast.gp',import.meta.url));
+const bytes=readFileSync(new URL('../seed/coast.gp',import.meta.url));
 const read=()=>a.importer.ScoreLoader.loadScoreFromBytes(bytes);
 function midi(score) {
   const file=new a.midi.MidiFile();

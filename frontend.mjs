@@ -10,11 +10,14 @@ import {discovery} from './worker/index.mjs';
 
 const root=fileURLToPath(new URL('./',import.meta.url));
 const lan=process.argv.includes('--lan'),tls=process.argv.includes('--https');
-const port=Number(process.env.RIFFROOM_PORT||(tls?18378:lan?18377:18376));
+const port=Number(process.env.RIFFROOM_PORT||(process.argv.includes('--preview-fnos')?18482:tls?18378:lan?18377:18376));
 const allowed=ip=>/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
 const addresses=Object.values(networkInterfaces()).flat().filter(i=>i.family==='IPv4'&&!i.internal&&allowed(i.address)).map(i=>i.address);
 const config=JSON.parse(readFileSync(new URL('./worker/wrangler.json',import.meta.url))).vars;
 const backend=process.env.RIFFROOM_BACKEND||config.BACKEND_ORIGIN;
+const preview=process.argv.includes('--preview-fnos');
+if(preview&&(lan||tls||process.argv.includes('--local')))throw Error('本机飞牛预览不能与其他模式混用');
+const proxy=preview?(await import('./tools/preview-fnos.mjs')).previewAPI:null;
 let api;
 if(process.argv.includes('--local')){
   const {createBackend}=await import('./api.mjs');
@@ -34,11 +37,13 @@ async function serve(req,res){
   if(url.origin!==origin || (!lan && !['localhost','127.0.0.1'].includes(url.hostname)))
     return res.writeHead(403).end();
   if(url.pathname.startsWith('/api/')){
+    if(proxy&&url.pathname!=='/api/config')return proxy(req,res,port,config);
     if(api&&url.pathname.startsWith('/api/v1/'))return api.emit('request',req,res);
     const response=discovery(new Request(url,{method:req.method}),{
-      BACKEND_ORIGIN:api?origin:backend,
-      LAN_BACKEND_ORIGIN:process.env.RIFFROOM_LAN_BACKEND||(api?origin:config.LAN_BACKEND_ORIGIN)
+      BACKEND_ORIGIN:api||proxy?origin:backend,
+      LAN_BACKEND_ORIGIN:proxy?origin:process.env.RIFFROOM_LAN_BACKEND||(api?origin:config.LAN_BACKEND_ORIGIN)
     },true);
+    if(proxy)res.setHeader('X-Riffroom-Preview','fnos');
     res.writeHead(response.status,Object.fromEntries(response.headers));
     return res.end(await response.text());
   }

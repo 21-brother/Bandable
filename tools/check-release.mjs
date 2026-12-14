@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,readdirSync} from 'node:fs';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {releaseTag} from './release-tag.mjs';
@@ -35,6 +35,12 @@ async function verify(){
 }
 const dest=new URL('../dist/deploy/worker/',import.meta.url);
 const readBuild=file=>readFileSync(fileURLToPath(new URL(file,dest)));
+const files=readdirSync(fileURLToPath(new URL('public/',dest)),{recursive:true});
+for(const file of files)assert(!/(^|[\\/])(scores|seed|storage|work)([\\/]|$)|[.](riffpack|gp[345x]?|mxl|musicxml|pdf|sqlite|db|fpk|wav|ogg|webm)$/i.test(file),'Unexpected data in Worker assets: '+file);
+for(const name of ['catalog.js','catalog.css','works.js','work-editor.js','works.css','personal.js','collections.js','submissions.js','support.js','room.js','workspace.js','app.js','hub.js']){
+  assert(files.includes(name));
+  assert(readBuild('public/'+name).equals(readFileSync(new URL('../web/'+name,import.meta.url))));
+}
 const release=JSON.parse(readBuild('wrangler.json'));
 if(process.env.CNB_EVENT==='tag_push'){
   assert.equal(JSON.parse(readBuild('public/release.json')).tag,releaseTag(process.env));

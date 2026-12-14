@@ -156,7 +156,7 @@ export function showLegend(legend,map,options) {
     return;
   }
   const type=options.format==='name'?'和弦':'级数';
-  legend.append(map.unknown?'调性未确定，显示名称':(map.reviewed?'精校':map.inferred?'推测':'原谱')+type);
+  legend.append(options.capo&&options.format==='name'?'Capo '+options.capo+' 按法':map.unknown?'调性未确定，显示名称':(map.reviewed?'精校':map.inferred?'推测':'原谱')+type);
   for (const [name,hue] of map.palette) {
     const swatch=document.createElement('span');
     swatch.textContent=name;

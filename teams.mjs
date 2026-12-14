@@ -1,6 +1,6 @@
 // Private roster and public recruiting have separate projections. An archived
 // band keeps its media references but has no active memberships or invite.
-export function createTeams({db,one,all,run,transaction,fail,check,label,key,cleanup,media}){
+export function createTeams({db,one,all,run,transaction,fail,check,label,key,cleanup,media,access}){
   db.exec(`
     CREATE TABLE IF NOT EXISTS musicians(uid TEXT PRIMARY KEY,avatar TEXT,instrument TEXT,city TEXT,bio TEXT);
     CREATE TABLE IF NOT EXISTS band_info(band TEXT PRIMARY KEY,avatar TEXT,bio TEXT,notice TEXT);
@@ -32,6 +32,14 @@ export function createTeams({db,one,all,run,transaction,fail,check,label,key,cle
     });
     media.collect();
   }
+  function progress(uid,band,songs){
+    const stats=new Map(all(`SELECT song,max(CASE WHEN uid=? THEN level ELSE 0 END) level,
+      SUM(level=2) mastered FROM practice WHERE band=? GROUP BY song`,uid,band).map(s=>[s.song,s]));
+    for(const s of songs){
+      const p=stats.get(s.id);
+      s.progress=p?.level??0;s.mastered=p?.mastered??0;
+    }
+  }
   function details(me,bands){
     const uid=me?.id;
     if(!uid)return {archive:[],applications:[]};
@@ -39,25 +47,24 @@ export function createTeams({db,one,all,run,transaction,fail,check,label,key,cle
     me.bytes=one('SELECT COALESCE(SUM(size),0) n FROM score_bytes WHERE sha IN (SELECT sha FROM score_assets WHERE owner=?)',uid).n;
     for(const b of bands){
       Object.assign(b,one('SELECT avatar,bio,notice FROM band_info WHERE band=?',b.id));
-      b.roster=all(`SELECT u.id,u.name,m.avatar,m.instrument,d.role,b.owner=u.id AS captain
-        FROM members t JOIN users u ON u.id=t.uid JOIN bands b ON b.id=t.band
+      b.roster=all(`SELECT u.ref AS id,u.name,m.avatar,m.instrument,d.role,b.owner=u.id AS captain
+        FROM members t JOIN public_users u ON u.id=t.uid JOIN bands b ON b.id=t.band
         LEFT JOIN musicians m ON m.uid=u.id LEFT JOIN duties d ON d.band=t.band AND d.uid=t.uid
         WHERE t.band=? ORDER BY captain DESC,t.rowid`,b.id);
-      b.setlist=all('SELECT song FROM setlist WHERE band=? ORDER BY pos',b.id).map(r=>r.song);
-      const progress=all('SELECT song,level,uid FROM practice WHERE band=?',b.id);
-      for(const s of b.songs){
-        const levels=progress.filter(x=>x.song===s.id);
-        s.progress=levels.find(x=>x.uid===uid)?.level??0;
-        s.mastered=levels.filter(x=>x.level===2).length;
+      if(b.songs){
+        b.setlist=all('SELECT song FROM setlist WHERE band=? ORDER BY pos',b.id).map(r=>r.song);
+        progress(uid,b.id,b.songs);
       }
       if(!b.mine)continue;
-      b.post=one('SELECT * FROM openings WHERE band=?',b.id);
-      b.requests=b.post?all(`SELECT r.uid,u.name,r.body,m.instrument,m.avatar FROM requests r JOIN users u ON u.id=r.uid
+      b.post=one(`SELECT o.*,coalesce(r.state,'pending') state FROM openings o
+        LEFT JOIN reviews r ON r.kind='post' AND r.target=o.id WHERE o.band=?`,b.id);
+      b.requests=b.post?all(`SELECT u.ref AS uid,u.name,r.body,m.instrument,m.avatar FROM requests r JOIN public_users u ON u.id=r.uid
         LEFT JOIN musicians m ON m.uid=u.id WHERE post=? AND status='pending' ORDER BY created`,b.post.id):[];
     }
     return {
       archive:all('SELECT b.id,b.name,a.until FROM archived a JOIN bands b ON a.band=b.id WHERE b.owner=?',uid),
-      applications:all(`SELECT r.post,b.name,o.part,r.status FROM requests r JOIN openings o ON r.post=o.id
+      applications:all(`SELECT r.post,CASE WHEN p.id IS NULL THEN '招募暂未公开' ELSE b.name END name,coalesce(p.part,'') part,r.status
+        FROM requests r JOIN openings o ON r.post=o.id LEFT JOIN public_posts p ON p.id=o.id
         JOIN bands b ON o.band=b.id WHERE r.uid=? ORDER BY r.created DESC`,uid)
     };
   }
@@ -68,25 +75,26 @@ export function createTeams({db,one,all,run,transaction,fail,check,label,key,cle
         (SELECT count(*) FROM members WHERE band=b.id) AS total,
         EXISTS(SELECT 1 FROM members WHERE band=b.id AND uid=?) AS joined,
         (SELECT status FROM requests WHERE post=o.id AND uid=?) AS status
-      FROM openings o JOIN bands b ON b.id=o.band LEFT JOIN band_info i ON i.band=b.id
+      FROM public_posts o JOIN bands b ON b.id=o.band LEFT JOIN band_info i ON i.band=b.id
       WHERE (?='' OR o.mode=?) AND instr(lower(b.name||' '||o.part||' '||o.city||' '||o.body),lower(?))>0
       ORDER BY o.updated DESC,o.id LIMIT 25 OFFSET ?`,uid,uid,mode,mode,q,offset);
     return {items:items.slice(0,24),more:items.length>24};
   }
   function act(action,uid,data,now){
-    const {band,target,post}=data;
+    const {band,post}=data;
+    const target=['review-request','kick','transfer','role'].includes(action)&&typeof data.target==='string'
+      ?one('SELECT uid FROM handles WHERE ref=?',data.target)?.uid:null;
     const pending="status='pending'";
     if(action==='profile'){
-      const name=label(data.name,24);
-      if(one('SELECT 1 FROM users WHERE name=? AND id<>?',name,uid))fail(409,'昵称已被使用');
+      const name=access.nickname(data.nickname??data.name);
       transaction(()=>{
-        run('UPDATE users SET name=? WHERE id=?',name,uid);
+        access.setNickname(uid,name);
         run('INSERT OR REPLACE INTO musicians VALUES(?,?,?,?,?)',uid,avatar(data.avatar),optional(data.instrument,32),optional(data.city,32),optional(data.bio,180));
       });
       return {ok:true};
     }
     if(action==='apply'||action==='withdraw'){
-      const o=one('SELECT band FROM openings WHERE id=?',label(post,48));
+      const o=one(action==='withdraw'?'SELECT band FROM openings WHERE id=?':'SELECT band FROM public_posts WHERE id=?',label(post,48));
       if(!o)fail(404,'招募已结束');
       if(action==='withdraw'){
         check(run('DELETE FROM requests WHERE uid=? AND post=? AND '+pending,uid,post).changes,'申请已处理');
@@ -119,7 +127,8 @@ export function createTeams({db,one,all,run,transaction,fail,check,label,key,cle
     if(action==='band-edit'){
       transaction(()=>{
         run('UPDATE bands SET name=? WHERE id=?',label(data.name),band);
-        run('INSERT OR REPLACE INTO band_info VALUES(?,?,?,?)',band,avatar(data.avatar),optional(data.bio,180),optional(data.notice,280));
+        run(`INSERT INTO band_info VALUES(?,?,?,?) ON CONFLICT(band) DO UPDATE SET
+          avatar=excluded.avatar,bio=excluded.bio,notice=excluded.notice`,band,avatar(data.avatar),optional(data.bio,180),optional(data.notice,280));
       });
     }else if(action==='setlist'){
       const {songs,previous}=data;
@@ -164,6 +173,7 @@ export function createTeams({db,one,all,run,transaction,fail,check,label,key,cle
         run('UPDATE bands SET invite=NULL WHERE id=?',band);
       });
     }else if(action==='post'){
+      check(!one("SELECT 1 FROM openings JOIN reviews ON target=id AND kind='post' WHERE band=? AND state='hidden'",band),'招募已下架，请联系管理员');
       const existing=one('SELECT id FROM openings WHERE band=?',band);
       check((existing?.id??'')===(post??''),'招募已变化，请刷新页面');
       check(['线上','线下','均可'].includes(data.mode),'请选择排练方式');
@@ -176,13 +186,14 @@ export function createTeams({db,one,all,run,transaction,fail,check,label,key,cle
     }else if(action==='close-post'){
       check(run('DELETE FROM openings WHERE band=? AND id=?',band,post).changes,'招募已关闭');
     }else if(action==='review-request'){
-      check(['accepted','declined'].includes(data.status)&&one('SELECT 1 FROM openings WHERE band=? AND id=?',band,post));
+      check(target&&['accepted','declined'].includes(data.status)&&one('SELECT 1 FROM openings WHERE band=? AND id=?',band,post));
       transaction(()=>{
+        if(data.status==='accepted'&&!one('SELECT 1 FROM public_posts WHERE id=?',post))fail(409,'招募审核通过后才能同意入队');
         check(run('UPDATE requests SET status=? WHERE post=? AND uid=? AND '+pending,data.status,post,target).changes,'已处理或已撤回');
         if(data.status==='accepted')run('INSERT OR IGNORE INTO members VALUES(?,?)',band,target);
       });
     }
     return {ok:true};
   }
-  return {act,board,details,purge};
+  return {act,board,details,progress,purge};
 }

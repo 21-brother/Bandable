@@ -5,8 +5,20 @@ import {grades,arrange} from '../web/arrangement.js';
 import {originalLevel,rateScore,estimateDifficulty} from '../web/difficulty.js';
 import {rehearsalPlan,rehearsalStatus} from '../web/jam-status.js';
 
+import {readCollections,moveSong} from '../web/collections.js';
+const catalog=readCollections({groups:[null,{id:'valid',name:'练习',ids:['a','b','a',null,'c']},{id:'bad'}],
+  tags:{a:['Rock',null,'#rock','排练'],b:'invalid'}});
+assert.equal(catalog.groups.length,1);
+assert.deepEqual(catalog.tags.a,['Rock','排练']);
+assert.equal(catalog.tags.b,undefined);
+const ids=catalog.groups[0].ids;
+assert.deepEqual(ids,['a','b','c']);
+assert.equal(moveSong(ids,'a','c'),true);
+assert.deepEqual(ids,['c','b','a']);
+assert.equal(moveSong(ids,'a','gone'),false);
+assert.deepEqual(readCollections(null).groups,[]);
 assert.deepEqual(grades,['极简','简化','标准']);
-const bytes=readFileSync(new URL('../web/scores/train.gp',import.meta.url));
+const bytes=readFileSync(new URL('../seed/train.gp',import.meta.url));
 const score=alpha.importer.ScoreLoader.loadScoreFromBytes(bytes);
 const song={id:'local:test'};
 const difficulty=rateScore(song,score);

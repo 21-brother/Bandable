@@ -8,7 +8,7 @@ function setPitch(note,pitch) {
 
 // Keep the instrument tuning. Match all simultaneous attacks together so that
 // moving a note to another string can make room for a second chord tone.
-function refret(staff,groups,limit) {
+function refret(staff,groups,limit,retuned) {
   const tuning=[...staff.tuning].reverse().map(open=>open+staff.capo);
   const busy=tuning.map(()=>-Infinity);
   let missing=0;
@@ -20,7 +20,9 @@ function refret(staff,groups,limit) {
       entry.strings=tuning.map((_,i)=>i+1).filter(s=>{
         const fret=pitch-tuning[s-1];
         return busy[s-1]<=start && fret>=0 && fret<=limit && (!tied || s===note.tieOrigin?.string);
-      }).sort((a,b)=>Math.abs(a-note.string)-Math.abs(b-note.string));
+      }).sort((a,b)=>retuned
+        ? Math.abs(pitch-tuning[a-1]-note.fret)-Math.abs(pitch-tuning[b-1]-note.fret)
+        : Math.abs(a-note.string)-Math.abs(b-note.string));
     }
     function assign(entry,seen) {
       for (const s of entry.strings) {
@@ -53,12 +55,15 @@ function refret(staff,groups,limit) {
 }
 
 // Always run on a fresh score, before creating any missing tablature.
-export function transposeScore(score,semitones,maxFret) {
+export function transposeScore(score,semitones,maxFret,setups={}) {
   const warnings=new Map();
-  if (!semitones) return warnings;
+  if (!semitones && !Object.keys(setups).length) return warnings;
   for (const track of score.tracks) {
     let missing=0;
+    const setup=setups[track.index];
+    if(!semitones&&!setup)continue;
     for (const staff of track.staves) {
+      if(staff.isPercussion&&!semitones)continue;
       const groups=new Map(),chords=new Set();
       for (const bar of staff.bars) {
         const key=shiftedKey(bar.keySignature,semitones);
@@ -96,7 +101,16 @@ export function transposeScore(score,semitones,maxFret) {
           }
         }
       }
-      missing+=refret(staff,groups,staff.tuning.length===6 ? maxFret : 24);
+      // Read every original pitch before changing the open strings.
+      const retuned=setup&&staff.tuning.join()!==setup.strings.join();
+      if(setup&&groups.size){
+        staff.capo=setup.capo;
+        staff.stringTuning.tunings=setup.strings.slice();
+        staff.stringTuning.name='Custom';
+        staff.stringTuning.isStandard=false;
+      }
+      const limit=staff.tuning.length===6?maxFret:24;
+      missing+=refret(staff,groups,Math.max(0,limit-staff.capo),retuned);
       if (!staff.isPercussion) for (const bar of staff.bars) for (const voice of bar.voices) {
         for (const beat of voice.beats) for (const n of beat.notes) beat.noteValueLookup.set(n.realValue,n);
       }

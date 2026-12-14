@@ -106,7 +106,8 @@ export function annotationMap(source,sections,shift,options) {
     let name;
     if (options.format==='name' || key.fifths===null) {
       if (key.fifths===null && options.format!=='name') unknown=true;
-      name=shiftedLabel(symbol,shift,shiftedKey(key.fifths??0,shift));
+      const fingeringShift=shift-(options.capo||0);
+      name=shiftedLabel(symbol,fingeringShift,shiftedKey(key.fifths??0,fingeringShift));
     } else name=chordDegree(symbol,key,options.format);
     const prev=out.spans.at(-1);
     if (prev?.name===name && prev.end===span.start) prev.end=span.end;

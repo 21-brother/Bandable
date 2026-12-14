@@ -347,3 +347,9 @@ dialog :is(.room-actions,.url-actions,.edit-actions) button{font-size:.87rem}
  .room-source{padding:9px}
 }
 @media(prefers-reduced-motion:reduce){button{transition:none}}
+
+#parts .track-tone{display:grid;grid-template-columns:2.2em minmax(0,1fr);align-items:center;gap:9px;margin:4px 0 6px;color:var(--muted);font-size:.74rem;font-weight:500}
+#parts .track-tone select{width:100%;max-width:none;min-width:0;min-height:30px;border:1px solid var(--line);border-radius:7px;background-color:#fff;color:#354368;font:inherit;cursor:pointer;padding:3px 7px;text-overflow:ellipsis}
+#parts .track-tone.custom select{border-color:#abb7ff;color:var(--deep);background-color:#f2f5ff;font-weight:600}
+#parts .track-tone select:disabled{cursor:wait;opacity:.7}
+@media(max-width:700px){#parts .track-tone select{min-height:36px}}

@@ -51,7 +51,7 @@ const onlyKeys=annotationMap(source,keys,0,{...settings,colors:false,labels:fals
 assert.equal(onlyKeys.palette.size,0);
 assert.deepEqual(onlyKeys.timeline.map(b=>b.marker).filter(Boolean),['C 大调','D 大调','B 小调']);
 
-const score=a.importer.ScoreLoader.loadScoreFromBytes(readFileSync(new URL('../web/scores/coast.gp',import.meta.url)));
+const score=a.importer.ScoreLoader.loadScoreFromBytes(readFileSync(new URL('../seed/coast.gp',import.meta.url)));
 const original=chordMap(score);
 const beats=score.tracks[1].staves[0].bars[0].voices[0].beats;
 beats[0].text='Am7/C';

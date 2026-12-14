@@ -8,7 +8,7 @@ const bio=['bio','简介',180];
 const states={accepted:'已通过',declined:'未通过',pending:'待审批'};
 const date=stamp=>new Date(stamp).toLocaleDateString('zh-CN');
 
-export function createSocial({app,home,band,enterBand,open,button,run,request,refresh}){
+export function createSocial({app,support,home,band,enterBand,open,button,run,request,refresh}){
   const dialog=el('social-editor'),form=el('social-form'),more=el('social-more');
   let revision=0,searchTimer,offset=0,fetchId=0;
   const loggedIn=()=>{if(home().me)return true;open('account-box');return false;};
@@ -63,19 +63,24 @@ export function createSocial({app,home,band,enterBand,open,button,run,request,re
     app.message(notice);
   }
   el('edit-profile').onclick=()=>{
-    edit('编辑乐手资料','昵称也是下次登录使用的名称。提交入队申请时，队长可以看到你的昵称、头像和乐器。',
-      [['name','登录昵称',24,true],avatarField,instrument,city,bio],home().me,d=>update('profile',d));
+    edit('编辑乐手资料','公开昵称可以重名，改名不影响登录。只填昵称，无需输入 # 和六位编号。',
+      [['nickname','公开昵称',24,true],avatarField,instrument,city,bio],{...home().me,nickname:home().me.nick},d=>update('profile',d));
   };
   el('password-change').onclick=()=>edit('修改密码','保存后，其他设备需要重新登录。',
     [['current','当前密码',128,true],['next','新密码（至少 8 位）',128,true]],{},d=>update('password',d,'密码已更新'));
   function drawProfile(){
     const {me,teams,archive=[],applications=[],bands}=home();
+    el('private-login').hidden=!me.login;
+    el('private-login').querySelector('strong').textContent=me.login||'';
+    el('nick-tip').hidden=me.nick!=='乐手';
+    el('edit-profile').disabled=!home().handles;
     el('profile-details').hidden=el('password-change').hidden=el('inbox').hidden=!teams;
     el('archive-panel').hidden=!archive.length;
     if(me.avatar)el('profile-avatar').textContent=me.avatar;
     el('profile-part').textContent=[me.instrument,me.city].filter(Boolean).join(' · ');
     el('profile-bio').textContent=me.bio||'添加常用乐器、城市和个人简介。';
-    el('usage').textContent=((me.bytes||0)/1048576).toFixed(1)+' / 128 MB';
+    el('usage').textContent=((me.bytes||0)/1048576).toFixed(2)+' / '+(me.quota/1048576)+' MB';
+    el('capacity').max=Math.max(1,me.quota);
     el('capacity').value=me.bytes||0;
     const list=el('application-list');
     list.replaceChildren();
@@ -108,7 +113,7 @@ export function createSocial({app,home,band,enterBand,open,button,run,request,re
     edit('成员分工 · '+m.name,'填写乐队中的声部，例如主音吉他、贝斯或鼓。',[['role','队内分工',32]],m,
       d=>update('role',{...d,band:b.id,target:m.id}),'保存分工',actions);
   }
-  el('my-role').onclick=()=>{const b=band();roleEditor(b,b.roster.find(m=>m.id===home().me.id));};
+  el('my-role').onclick=()=>{const b=band();roleEditor(b,b.roster.find(m=>m.id===(home().me.ref??home().me.id)));};
   el('band-settings').onclick=()=>{
     const b=band(),id=b.id;
     if(!b.mine){
@@ -129,8 +134,11 @@ export function createSocial({app,home,band,enterBand,open,button,run,request,re
     const enabled=!!(b&&home().teams);
     el('band-settings').hidden=el('my-role').hidden=!enabled;
     el('band-recruit').hidden=!enabled||!b.mine;
-    el('band-news').hidden=!enabled||!b.notice;
-    el('band-news').querySelector('p').textContent=b?.notice||'';
+    support.chat(b);
+    el('band-news').hidden=!enabled||(!b.notice&&!home().support);
+    el('band-news').querySelector('p').textContent=b?.notice||'暂无公告';
+    el('edit-notice').hidden=!b?.mine||!home().support;
+    el('edit-notice').onclick=()=>edit('乐队公告','全体成员可见，清空内容后保存可撤下公告。',[['body','公告内容',280]],{body:b.notice},d=>update('notice',{band:b.id,...d}),'发布');
     el('request-list').replaceChildren();
     if(!enabled)return;
     el('band-settings').textContent=b.mine?'乐队设置':'退出乐队';
@@ -139,28 +147,32 @@ export function createSocial({app,home,band,enterBand,open,button,run,request,re
     el('people').replaceChildren(...b.roster.map((m,i)=>{
       const person=node('div','','person');
       const info=node('div');
-      info.append(node('strong',m.name+(m.id===home().me.id?'（我）':'')),node('p',[m.captain?'队长':'',m.role||m.instrument||'未设置分工'].filter(Boolean).join(' · ')));
+      info.append(node('strong',m.name+(m.id===(home().me.ref??home().me.id)?'（我）':'')),node('p',[m.captain?'队长':'',m.role||m.instrument||'未设置分工'].filter(Boolean).join(' · ')));
       person.append(node('span',m.avatar||Array.from(m.name)[0].toUpperCase(),'badge shade'+i%4),info);
       if(b.mine&&!m.captain)person.append(button('管理',()=>roleEditor(b,m)));
+      if(home().support&&m.id!==(home().me.ref??home().me.id))person.append(button('反馈',()=>support.submit('user',m.id,m.name)));
       return person;
     }));
     if(!b.mine)return;
     el('manage-post').textContent=b.post?'编辑招募':'发布招募';
-    el('recruit-tip').textContent=b.post?'招募 '+b.post.part+' · '+b.requests.length+' 条待审批':'发布招募后，申请会出现在这里。';
+    const approved=b.post?.state==='approved';
+    el('manage-post').disabled=b.post?.state==='hidden';
+    const status=approved?'招募中':b.post?.state==='hidden'?'已下架':'待平台审核 · 暂未公开';
+    el('recruit-tip').textContent=b.post?status+' · '+b.post.part+' · '+b.requests.length+' 条待审批':'提交后由平台审核，通过后在组队社区展示。';
     el('close-post').hidden=!b.post;
     for(const r of b.requests){
       const decide=status=>update('review-request',{band:b.id,post:b.post.id,target:r.uid,status},status==='accepted'?'新队友已加入':'已拒绝申请');
       el('request-list').append(row([r.name,r.instrument].filter(Boolean).join(' · '),r.body,[
         button('拒绝',()=>{if(confirm('拒绝 '+r.name+' 的入队申请？'))return decide('declined');}),
-        button('同意',()=>{if(confirm('允许 '+r.name+' 加入乐队并访问队内曲谱与录音？'))return decide('accepted');})
+        ...(approved?[button('同意',()=>{if(confirm('允许 '+r.name+' 加入乐队并访问队内曲谱与录音？'))return decide('accepted');})]:[])
       ]));
     }
   }
   function postEditor(b){
     const data=b.post||{city:home().me.city||''};
-    edit((b.post?'编辑招募 · ':'发布招募 · ')+b.name,'将公开乐队名称、头像、人数和下列信息。请勿填写邀请码、手机号或私人地址。每支乐队可发布一条有效招募。',
+    edit((b.post?'编辑招募 · ':'发布招募 · ')+b.name,'审核通过后公开乐队名称、头像、人数和下列信息。编辑后需重新审核。请勿填写邀请码、手机号或私人地址。每支乐队可发布一条有效招募。',
       [['part','招募声部',40,true],['mode','排练方式',['线上','线下','均可']],city,['body','风格、排练时间与要求',360,true]],data,
-      d=>update('post',{band:b.id,post:b.post?.id,...d},'招募已发布到组队社区'),'发布');
+      d=>update('post',{band:b.id,post:b.post?.id,...d},'招募已提交，审核通过后将在组队社区展示'),'提交审核');
   }
   el('manage-post').onclick=()=>postEditor(band());
   el('close-post').onclick=run(()=>{
@@ -174,7 +186,7 @@ export function createSocial({app,home,band,enterBand,open,button,run,request,re
     if(owned.length===1)return postEditor(owned[0]);
     edit('选择招募乐队','每支乐队独立管理招募。',[['band','乐队',owned]],{},d=>postEditor(owned.find(b=>b.id===d.band)),'下一步');
   };
-  el('my-applications').onclick=()=>{if(loggedIn()){el('account').click();el('inbox').scrollIntoView({block:'center'});}};
+  el('my-applications').onclick=()=>{if(loggedIn()){el('menu-profile').click();el('inbox').scrollIntoView({block:'center'});}};
   el('see-board').onclick=()=>el('community-open').click();
   function card(o){
     const tile=node('article','','opening');
@@ -189,6 +201,7 @@ export function createSocial({app,home,band,enterBand,open,button,run,request,re
     apply.disabled=!!(o.joined||o.status);
     apply.className=apply.disabled?'wide':'primary';
     tile.append(team,node('h3','招募 '+o.part),node('small',meta),node('p',o.body),apply);
+    if(home().support&&!o.joined)tile.append(button('反馈',()=>support.submit('post',o.id,o.name)));
     return tile;
   }
   async function loadBoard(more=false){

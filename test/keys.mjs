@@ -5,7 +5,7 @@ import {chordMap} from '../web/chords.js';
 import {keySections,keyName,playingBar} from '../web/keys.js';
 
 const score=a.importer.ScoreLoader.loadScoreFromBytes(
-  readFileSync(new URL('../web/scores/coast.gp',import.meta.url)));
+  readFileSync(new URL('../seed/coast.gp',import.meta.url)));
 const coast=keySections(score,chordMap(score));
 assert.equal(keyName(coast[0]),'A 小调');
 assert.equal(keyName(coast[0],2),'B 小调');

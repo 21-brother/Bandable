@@ -59,4 +59,5 @@ for (const bar of score.tracks[2].staves[0].bars) bar.clef=a.model.Clef.F4;
 for (const bar of score.tracks[3].staves[0].bars) bar.clef=a.model.Clef.Neutral;
 for (const [i,bar] of score.tracks[1].staves[0].bars.entries()) bar.voices[0].beats[0].text=chords[i];
 if (score.masterBars.length!==chords.length) throw new Error('Unbalanced bars');
-fs.writeFileSync('web/scores/train.gp',new a.exporter.Gp7Exporter().export(score));
+fs.mkdirSync('work',{recursive:true});
+fs.writeFileSync('work/train.gp',new a.exporter.Gp7Exporter().export(score));

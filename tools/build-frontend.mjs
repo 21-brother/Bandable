@@ -26,7 +26,6 @@ for(const entry of readdirSync(resolve(root,'web'),{withFileTypes:true})){
   if(entry.isFile()&&(/\.(js|html|css)$/.test(entry.name)||['augnet-key.bin','AugmentedNet-LICENSE.txt'].includes(entry.name)))
     copy('web/'+entry.name,resolve(out,entry.name));
 }
-for(const song of ['coast','pine','tide','train','sunset'])copy('web/scores/'+song+'.gp',resolve(out,'scores/'+song+'.gp'));
 for(const [module,folder,files] of [
   ['@coderline/alphatab','alpha',['LICENSE','dist/alphaTab.js','dist/alphaTab.min.js','dist/font','dist/soundfont/LICENSE','dist/soundfont/sonivox.sf2']],
   ['lucide','icons',['LICENSE','dist/umd/lucide.min.js']]

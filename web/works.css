@@ -1,0 +1,53 @@
+#work-view,#work-edit{width:min(780px,95vw);max-height:92dvh;padding:24px;overflow-wrap:anywhere}
+:is(#work-view,#work-edit) .pref-head{margin:0 0 16px}
+#discovery #works-mode,#library .work-open,#catalog-box .work-admin,.work-ops button:not(.primary),.work-entry>button{
+  min-height:32px;font-size:.82rem;border-radius:8px;padding:5px 10px;color:var(--deep);background:var(--wash);font-weight:600;white-space:nowrap}
+#catalog-box .work-admin{display:block;max-width:100%;padding:3px 0;min-height:24px;text-align:left;font-size:.76rem;background:none;text-overflow:ellipsis;overflow:hidden}
+#catalog-box .work-admin:hover{text-decoration:underline}
+#catalog-selection{flex-wrap:wrap}
+.work-hero{border-radius:16px;background:linear-gradient(110deg,#ecf0ff,#f2f8fe);padding:20px 24px}
+.work-hero h3{margin:0;font-size:1.6rem;letter-spacing:-.02em}
+#work-view .work-artist,#work-view .work-return{padding:0;color:var(--deep);font-size:.94rem;min-height:30px}
+#work-view .work-return{font-size:.8rem;color:var(--muted);margin-bottom:6px}
+.work-facts,.work-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 18px}
+.work-facts{border-top:1px solid #cfd9f3;padding-top:12px;margin-top:10px;font-size:.9rem}
+.work-facts small,.work-entry small{display:block;color:var(--muted);font-size:.81rem;margin:4px 0;line-height:1.45}
+.work-links{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
+:is(#work-edit,#work-view) a{font-size:.8rem;color:var(--deep)}
+#work-content h4{margin:22px 0 6px;font-size:.95rem}
+.work-entry{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:15px 2px;border-top:1px solid var(--line)}
+.work-entry>div:first-child{min-width:0}
+.work-entry b{font-size:.99rem}
+.work-ops{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.work-entry .work-ops{flex-shrink:0}
+.work-ops button.primary{min-height:34px;padding:5px 12px;font-size:.85rem}
+.work-ops input{flex:1;margin:0}
+#work-form .work-hint{background:var(--soft);border-radius:8px;padding:12px;line-height:1.6;margin:14px 0}
+#work-form .work-fields label{margin:0;min-width:0}
+#work-form .work-fields input{margin-top:4px}
+#work-form .work-ops button[aria-pressed=true],#work-form .work-results button[aria-pressed=true]{color:white;background:var(--deep)}
+#work-form .work-error{color:#ab253a;min-height:1em}
+#work-form .work-results{max-height:32dvh;overflow:auto;margin-top:10px;font-size:.86rem;line-height:1.65}
+#work-form .work-results button{display:block;text-align:left;width:100%;white-space:normal;overflow-wrap:anywhere;padding:10px;border-bottom:1px solid var(--line)}
+#work-form details .work-ops{margin-top:12px}
+@media(max-width:640px){
+  #work-view,#work-edit{padding:16px}
+  .work-fields,.work-facts{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .work-entry:has(.work-ops){align-items:flex-start;flex-direction:column;gap:8px}
+  .work-hero{padding:14px}
+  #work-form .work-ops button{font-size:.76rem;padding-inline:7px}
+}
+
+#work-form .work-discard{display:flex;gap:8px;align-items:flex-start;color:#98491d}
+#work-form .work-discard input{width:auto;flex:none;margin:3px 0}
+
+#list .tagged-piece{min-width:0}
+#list .tagged-piece .piece{max-width:100%;width:100%}
+#list .tagged-piece .song-tags{margin:4px 0 0 0;gap:4px;flex-wrap:wrap;overflow:visible}
+#list .song-tags button,.work-chips button{padding:3px 7px;font-weight:500;min-height:24px;font-size:.76rem;line-height:1.35;color:#305999;background:#ecf3fd;border-radius:6px;overflow-wrap:anywhere;white-space:normal}
+#list .song-tags button:hover,#list .song-tags button[aria-pressed=true]{color:white;background:var(--deep)}
+#catalog-items .work-tag-summary{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%;font-size:.72rem}
+#work-form .work-search-label{color:var(--deep)}
+.work-chips{display:flex;gap:5px;flex-wrap:wrap}
+.work-chips button:hover{background:#ffebe9;color:#982536}
+#import-rows small{display:block;color:var(--muted);font-size:.78rem;white-space:normal;overflow-wrap:anywhere;margin-top:3px}

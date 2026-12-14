@@ -8,7 +8,7 @@ import {analyseSections} from '../web/sections.js';
 import {annotationMap} from '../web/annotations.js';
 const parse=bytes=>alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes);
 for(const id of ['coast','tide','train','pine','sunset']){
-  const bytes=new Uint8Array(readFileSync(new URL('../web/scores/'+id+'.gp',import.meta.url)));
+  const bytes=new Uint8Array(readFileSync(new URL('../seed/'+id+'.gp',import.meta.url)));
   const score=parse(bytes);
   const chords=chordMap(score);
   const source={...analyseSections(score,chords),ext:'gp',keys:prepareKeys(score,chords).sections,timeline:chords.timeline};

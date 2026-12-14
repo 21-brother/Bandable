@@ -21,26 +21,59 @@ function playBuffer(ctx,buffer,at) {
   return source;
 }
 
-export function drums(ctx,untilStart) {
-  if(!ctx) return ()=>{};
-  const end=ctx.currentTime+untilStart/1000,notes=[];
-  for(let i=0;i<3;i++) {
-    const at=end-3+i;
-    if(at<ctx.currentTime-.08) continue;
-    const buffer=ctx.createBuffer(1,Math.round(ctx.sampleRate*.26),ctx.sampleRate);
-    const x=buffer.getChannelData(0);
-    let phase=0,last=0;
-    for(let j=0;j<x.length;j++) {
-      const t=j/ctx.sampleRate,noise=Math.random()*2-1;
-      phase+=2*Math.PI*((i===1?174:62)+125*Math.exp(-t*45))/ctx.sampleRate;
-      const body=.36*Math.sin(phase)*Math.exp(-t*(i===1?30:20));
-      const snap=(noise-last)*(i===1 ? .18 : .1)*Math.exp(-t*(i===1?24:i===2?28:76));
-      x[j]=(body+snap)*(i===2?1.25:1);
-      last=noise;
+// alphaTab's tick cache follows the performed order, including repeats and tempo changes.
+export function countPlan(api,tick=api.tickPosition,speed=api.playbackSpeed){
+  const bars=api.tickCache?.masterBars||[];
+  const current=bars.findLast(b=>b.start<=tick)??bars[0];
+  const meter=current?.masterBar??api.score?.masterBars[0];
+  const beats=Math.max(1,Math.min(64,meter?.timeSignatureNumerator||4));
+  const unit=meter?.timeSignatureDenominator||4;
+  const tempo=current?.tempoChanges?.findLast(t=>t.tick<=tick)?.tempo
+    ||current?.tempoChanges?.[0]?.tempo||api.score?.tempo||120;
+  const step=60000/tempo*4/unit/(speed||1);
+  return {beats,step:Math.max(25,Math.min(30000/beats,step)),accent:unit===8&&beats>3&&beats%3===0?3:beats};
+}
+export function cueText(plan,remaining){
+  if(remaining<=0)return '起奏';
+  const index=plan.beats-Math.ceil(remaining/plan.step);
+  return index<0?'准备':(index+1)+' / '+plan.beats+(index===plan.beats-1?' · 下一拍进':'');
+}
+let currentCue;
+export function drums(ctx,untilStart,plan) {
+  currentCue?.();
+  const {beats,step,accent}=plan;
+  const end=(ctx?.currentTime||0)+untilStart/1000,notes=[];
+  const output=document.getElementById('cue-display'),deadline=performance.now()+untilStart;
+  const draw=()=>{output.hidden=false;output.textContent=cueText(plan,deadline-performance.now());};
+  draw();
+  const clock=setInterval(draw,25);
+  let hide;
+  const cancel=(started=false)=>{
+    clearInterval(clock);
+    clearTimeout(hide);
+    for(const note of notes)note.stop();
+    if(currentCue!==cancel)return;
+    if(started){
+      output.textContent='起奏';
+      hide=setTimeout(()=>cancel(),440);
+    }else{output.hidden=true;currentCue=null;}
+  };
+  currentCue=cancel;
+  if(!ctx)return cancel;
+  for(let i=0;i<beats;i++){
+    const at=end-(beats-i)*step/1000;
+    if(at<ctx.currentTime-.045)continue;
+    const strong=i%accent===0,last=i===beats-1;
+    const buffer=ctx.createBuffer(1,Math.round(ctx.sampleRate*Math.min(.16,step/1300)),ctx.sampleRate);
+    const wave=buffer.getChannelData(0);
+    for(let j=0;j<wave.length;j++){
+      const t=j/ctx.sampleRate;
+      const tone=Math.sin(2*Math.PI*(strong?1250:last?1030:820)*t);
+      wave[j]=(strong ? .68 : .46)*(tone*Math.exp(-t*47)+.33*(Math.random()*2-1)*Math.exp(-t*84));
     }
     notes.push(playBuffer(ctx,buffer,Math.max(ctx.currentTime,at)));
   }
-  return ()=>notes.forEach(note=>note.stop());
+  return cancel;
 }
 
 export function sweep(rate) {

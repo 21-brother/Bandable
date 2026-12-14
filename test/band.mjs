@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import * as a from '@coderline/alphatab';
 import {arrange} from '../web/arrangement.js';
 
-const bytes=readFileSync(new URL('../web/scores/coast.gp',import.meta.url));
+const bytes=readFileSync(new URL('../seed/coast.gp',import.meta.url));
 const expected = Array.from({length:4},()=>[]);
 for (let n=0;n<81;n++) {
   const levels=[0,1,2,3].map(i=>Math.floor(n/3**i)%3);

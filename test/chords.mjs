@@ -4,7 +4,7 @@ import * as a from '@coderline/alphatab';
 import {chordMap} from '../web/chords.js';
 
 function load(id) {
-  return a.importer.ScoreLoader.loadScoreFromBytes(readFileSync(new URL('../web/scores/'+id+'.gp',import.meta.url)));
+  return a.importer.ScoreLoader.loadScoreFromBytes(readFileSync(new URL('../seed/'+id+'.gp',import.meta.url)));
 }
 const coast=load('coast');
 const map=chordMap(coast);

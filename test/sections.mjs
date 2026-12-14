@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as a from '@coderline/alphatab';
+import {mountSections} from '../web/section-strip.js';
 import {analyseSections} from '../web/sections.js';
 import {melodyAnalysis} from '../web/melody.js';
 import {chordMap} from '../web/chords.js';
 import {transposeScore} from '../web/transpose.js';
 
-const load=name=>a.importer.ScoreLoader.loadScoreFromBytes(readFileSync(new URL('../web/scores/'+name+'.gp',import.meta.url)));
+const load=name=>a.importer.ScoreLoader.loadScoreFromBytes(readFileSync(new URL('../seed/'+name+'.gp',import.meta.url)));
 const analyse=score=>analyseSections(score,chordMap(score));
 const song=load('train');
 assert.equal(song.masterBars.length,52);
@@ -56,3 +57,55 @@ assert.deepEqual(analyseSections(arrangement,{timeline}).sections.map(p=>[p.star
   [[0,'前奏'],[4,'副歌'],[12,'间奏'],[18,'副歌'],[26,'间奏'],[32,'副歌'],[40,'尾奏']]);
 assert.equal(melodyAnalysis({tracks:[backing]},{timeline}),null);
 console.log('Section detection, transposed melodies, beat density, written marks and short arrangements passed');
+
+// Scrolling and navigating must not silently replace a musician's loop.
+{
+  const elements=new Map();
+  const element=()=>({
+    classList:{toggle(){}},style:{setProperty(){}},setAttribute(){},removeAttribute(){},close(){},
+    append(){},replaceChildren(...children){this.children=children;},
+    querySelector(){return this.caption??={};}
+  });
+  function get(id){
+    if(!elements.has(id))elements.set(id,element());
+    return elements.get(id);
+  }
+  globalThis.document={getElementById:get,createElement:element};
+  globalThis.cancelAnimationFrame=()=>{};
+  const changes=[],jumps=[];
+  const parts=mountSections(song,{timeline:[]},{
+    fixed:result,save(){},seek:i=>jumps.push(i),
+    loop(first,last){
+      changes.push([first,last]);
+      get('loop').checked=first!==null;
+      get('loop-from').value=first+1;
+      get('loop-to').value=last??52;
+      parts.syncLoop(true);
+    }
+  });
+  const segments=get('section-strip').children;
+  const click=(i,shiftKey=false)=>segments[i].onclick({shiftKey});
+  click(5);
+  assert.deepEqual(jumps,[36]);assert.deepEqual(changes,[]);
+  get('whole-song').onclick();get('repeat-section').onclick();
+  assert.deepEqual(changes,[[0,52]]);assert.deepEqual(jumps,[36]);
+  click(3);parts.update(24);
+  assert.deepEqual(changes,[[0,52]]);assert.equal(jumps.at(-1),20);
+  assert.equal(get('loop-selection').hidden,false);
+  click(1,true);parts.update(8);
+  assert.equal(changes.length,1);
+  get('loop-selection').onclick();
+  assert.deepEqual(changes.at(-1),[4,28]);
+  click(2);assert.equal(changes.length,2);
+  get('whole-song').onclick();
+  assert.deepEqual(changes.at(-1),[0,52]);assert.equal(jumps.at(-1),12);
+  get('repeat-section').onclick();
+  assert.equal(get('loop').checked,false);
+  click(5);assert.equal(get('loop').checked,false);
+  get('repeat-section').onclick();
+  assert.deepEqual(changes.at(-1),[36,40]);
+  click(1);assert.equal(get('loop').checked,false);assert.equal(jumps.at(-1),4);
+  parts.dispose();
+  delete globalThis.document;delete globalThis.cancelAnimationFrame;
+}
+console.log('Navigation, explicit section loops, whole-song position and shift selections passed');

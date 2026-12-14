@@ -1,7 +1,8 @@
 import {rehearsalStatus,rehearsalPlan} from './jam-status.js';
 import {apiFetch,lanEntry} from './api.js';
+import {overdub} from './overdub.js';
 import {createRecorder} from './recorder.js';
-import {updateClock,drums,setupTiming} from './timing.js';
+import {updateClock,drums,setupTiming,countPlan,cueText} from './timing.js';
 import {createCheck} from './room-check.js';
 import {createLiveAudio} from './live.js';
 const el=id=>document.getElementById(id);
@@ -39,17 +40,29 @@ function setLoop(loop,app) {
 export function createRehearsal(app) {
   const box=el('room-box'),form=el('room-form'),lobby=el('room-lobby'),bar=el('session-bar');
   let session=null,joining=false,loading=false,songs=[],network;
-  let preferredGroup=null;
+  let preferredGroup=null,enabled=true;
+  function setEnabled(on){
+    enabled=on;
+    el('rooms').hidden=!on;
+    if(on)return;
+    network=null;
+    const active=!!session||box.open;
+    if(session)leave(false);
+    box.close();
+    if(active)app.message('排练室暂未开放');
+  }
   const audio=createLiveAudio({
     route:()=>session?.route,
     send:payload=>request('signal',session,payload),
     changed:()=>{if(session && !session.busy) schedule(session,0);}
   });
+  const punch=overdub(app,audio,()=>session,request);
+  app.openTake=punch.open;
   const tape=createRecorder(app,audio,request,()=>session);
   const check=createCheck(request,()=>session);
   const timing=setupTiming(app,()=>session,audio,check);
   const error=text=>el('room-error').textContent=text;
-  const controls=['stop','play','speed','seek','practice-options','practice-tools','repeat-section','whole-song','edit-sections','review-open','section-strip','key-points','chord-legend'];
+  const controls=['stop','play','speed','seek','practice-options','practice-tools','repeat-section','loop-selection','whole-song','review-open','review-inspect','section-strip','key-points','chord-legend'];
   const linked=s=>!!(s?.jam?.joined && s.jam.started);
   const picker=el('jam-picker');
   function trackHint(){
@@ -123,7 +136,12 @@ export function createRehearsal(app) {
     el('record-enable').disabled=!window.MediaRecorder;
     el('record-tip').hidden=!!window.MediaRecorder;
     if(!window.MediaRecorder) el('record-tip').textContent='当前浏览器不支持录音';
-    el('replay-row').hidden=!session.hasTakes;
+    const match=punch.matching(currentTrack());
+    el('local-to-room').hidden=!match;
+    el('share-matching').checked=false;
+    el('matching-hint').hidden=!match;
+    el('matching-hint').textContent=match?'找到同谱、同速、同调的本机录音。勾选后合练成员可播放与保存，离开房间后清除。':'';
+    el('replay-row').hidden=!session.hasTakes&&!match;
     el('replay-enable').checked=true;
     pickerList.replaceChildren();
     picker.showModal();
@@ -142,7 +160,22 @@ export function createRehearsal(app) {
   };
   pickerList.onchange=()=>updatePicker(session);
   el('picker-close').onclick=el('picker-cancel').onclick=()=>picker.close();
-  el('picker-send').onclick=()=>{
+  let sharing=false;
+  el('picker-send').onclick=async()=>{
+    if(sharing||!session)return;
+    const original=session;
+    if(el('share-matching').checked&&!el('local-to-room').hidden){
+      sharing=true;
+      try{
+        el('matching-hint').textContent='正在共享录音…';
+        await punch.shareMatching(currentTrack());
+        if(session!==original||!picker.open)return;
+        el('replay-enable').checked=true;
+        el('share-matching').checked=false;
+        el('matching-hint').textContent='已共享';
+      }catch(e){el('matching-hint').textContent=e.message;return;}
+      finally{sharing=false;}
+    }
     session.targets=[...pickerList.querySelectorAll(':checked')].map(n=>n.value);
     issue('invite');
   };
@@ -180,12 +213,17 @@ export function createRehearsal(app) {
     return network;
   }
   function open() {
+    if(!enabled)return app.message('排练室暂未开放');
     if(loading) return;
     error('');
     form.hidden=!!session;
     lobby.hidden=!session;
     if(!session) {
-      el('room-name').value=app.nickname().slice(0,20);
+      const field=el('room-name');
+      field.readOnly=!!app.account();
+      field.maxLength=field.readOnly?31:20;
+      field.value=field.readOnly?app.nickname():app.nickname().slice(0,20);
+      field.title=field.readOnly?'使用你的公开昵称，可在个人主页修改':'访客名称会带有访客标识';
       const code=codeFromHash();
       el('room-code').value=code||'';
       tab(!!code);
@@ -193,7 +231,10 @@ export function createRehearsal(app) {
     if(session) audio.open();
     if(session?.host) fillSongs();
     if(!box.open) box.showModal();
-    info().catch(e=>error(e.message||'无法连接排练服务'));
+    info().catch(e=>{
+      if(e.status===403&&e.message==='排练室暂未开放')return setEnabled(false);
+      error(e.message||'无法连接排练服务');
+    });
   }
   el('rooms').onclick=el('room-banner').onclick=el('room-details').onclick=open;
   el('room-change').onclick=()=>{open();el('room-song').focus();};
@@ -218,28 +259,60 @@ export function createRehearsal(app) {
     el('copy-invite').lastChild.textContent='已复制';
     setTimeout(()=>el('copy-invite').lastChild.textContent='复制邀请链接',1800);
   };
+  let songTimer,searchId=0;
+  async function findSongs(offset=0){
+    const s=session,n=++searchId,q=el('room-query').value.trim().toLowerCase();
+    if(!s?.host)return;
+    const result=await app.searchChoices(q,offset).catch(e=>({items:[],total:0,error:e.message}));
+    if(s!==session||n!==searchId)return;
+    if(result.error)app.message(result.error);
+    s.matches=result.items;s.term=q;s.offset=offset;
+    el('room-prev').disabled=offset===0;
+    el('room-more').disabled=offset+24>=result.total;
+    el('room-page').textContent=(offset/24+1)+' / '+Math.max(1,Math.ceil(result.total/24));
+    fillSongs();
+  }
+  el('room-query').oninput=()=>{
+    session.picked=null;searchId++;clearTimeout(songTimer);songTimer=setTimeout(()=>findSongs(),200);
+  };
+  el('room-prev').onclick=()=>findSongs(Math.max(0,session.offset-24));
+  el('room-more').onclick=()=>findSongs(session.offset+24);
   function fillSongs(selected,fromTop=false) {
     const list=el('room-song');
     const keep=selected??songs[Number(list.value)];
     const sets=el('room-set');
-    const allSongs=[selected,session.previous,...app.choices()].filter((v,i,all)=>
-      v && v.ext!=='pdf' && all.findIndex(other=>other?.id===v.id)===i);
-    const lookup=new Map(allSongs.map(song=>[song.id,song]));
+    const allSongs=[selected,session.previous,...(session.matches||[]),...app.choices()];
+    const lookup=new Map(allSongs.filter(v=>v&&v.ext!=='pdf').map(song=>[song.id,song]));
     const playable=app.playlists().map(group=>({...group,songs:group.ids.map(id=>lookup.get(id)).filter(Boolean)})).filter(g=>g.songs.length);
     for(const g of app.teamGroups())playable.push({...g,ids:g.songs.map(x=>x.id)});
     const group=playable.find(g=>g.id===session.playlist && (!selected || g.ids.includes(selected.id)));
     session.playlist=group?.id??'';
+    if(group?.fetch&&!session.waitingFor?.has(group.id)){
+      const owner=session;
+      (owner.waitingFor??=new Set()).add(group.id);
+      group.fetch().catch(e=>{
+        if(session===owner){if(owner.playlist===group.id)owner.playlist='';app.message(e.message);}
+      }).finally(()=>{
+        owner.waitingFor.delete(group.id);
+        if(session===owner)fillSongs();
+      });
+    }
     el('room-sets').hidden=!playable.length;
-    sets.replaceChildren(new Option('全部可播放曲谱',''),...playable.map(g=>new Option(g.name+' · '+g.songs.length+' 首',g.id)));
+    sets.replaceChildren(new Option('全部可播放曲谱',''),...playable.map(g=>new Option(g.name+' · '+(g.count??g.songs.length)+' 首',g.id)));
     sets.value=session.playlist;
-    songs=group?.songs??allSongs;
+    el('room-search').hidden=!!group;
+    const q=session.term||'';
+    const local=session.offset?[]:app.personal().filter(x=>[x.title,x.author,x.ext].some(v=>v?.toLowerCase().includes(q)));
+    const visible=[selected,session.picked,...(session.matches||[]),...local];
+    if(!q&&!session.offset)visible.unshift(session.previous);
+    songs=group?.songs??[...new Map(visible.filter(x=>x&&x.ext!=='pdf').map(x=>[x.id,x])).values()];
     el('next-song').hidden=!group || songs.length<2;
     list.replaceChildren(...songs.map((song,i)=>new Option((group?(i+1)+'. ':'')+song.title+(song.id===app.current?.id?' · 当前曲谱':''),i)));
     const index=songs.findIndex(song=>song.id===keep?.id);
     if(!fromTop && index>=0) list.selectedIndex=index;
   }
   el('room-set').onchange=()=>{
-    session.playlist=el('room-set').value;
+    session.picked=null;session.playlist=el('room-set').value;
     fillSongs(null,true);
   };
   el('next-song').onclick=()=>{
@@ -251,7 +324,7 @@ export function createRehearsal(app) {
     if(!session.host) return open();
     if(song.ext==='pdf') return app.message('排练室需要可播放的曲谱，PDF 仅支持单人阅读。');
     open();
-    fillSongs(song);
+    session.picked=song;fillSongs(song);
     el('room-share').focus();
   }
   function browse() {
@@ -371,9 +444,9 @@ export function createRehearsal(app) {
     const jam=s.jam,leader=jam?.leader,joined=jam?.joined;
     const total=s.members.filter(m=>m.joined && !m.listening && !m.stale).length;
     const listeners=s.members.filter(m=>m.listening && !m.stale).length;
-    const remain=s.counting?Math.ceil((s.counting-Date.now())/1000):0;
+    const remain=s.counting?s.counting-Date.now():0;
     const playing=linked(s) && app.api?.playerState===1;
-    const caption=s.offline?'正在重连…':busy?'加载中…':remain>3?'即将起拍':remain>0?'倒数 '+remain+' 秒':
+    const caption=s.offline?'正在重连…':busy?'加载中…':remain>0?cueText(s.cue,remain):
       leader?total+' 人演奏'+(listeners?' · '+listeners+' 人旁听':''):
       jam?.listening?'旁听 · '+jam.name:linked(s)?'跟随 '+jam.name:joined?'已加入 · 等待开始':
       jam?.invited && !jam.started && !jam.declined?jam.name+' 邀请合练':'自由练习';
@@ -390,25 +463,27 @@ export function createRehearsal(app) {
     bar.dataset.counting=!!s.counting;
     timing.refresh();
   }
-  function cancelStart(s) {
+  function cancelStart(s,started=false) {
     clearInterval(s.countdown);
     clearTimeout(s.alarm);
-    s.cancelDrums?.();
+    s.cancelDrums?.(started);
     s.cancelDrums=null;
     s.counting=0;
   }
-  function countdown(s,start) {
+  function countdown(s,start,plan) {
     if(s.start===start) return;
     cancelStart(s);
     s.start=start;
-    s.counting=start-s.offset;
+    app.cancelPrecount();
+    s.counting=start-s.offset-timing.advance();
     app.startFollowing();
-    const wait=s.counting-Date.now()-timing.advance();
-    s.cancelDrums=drums(app.api.player.output.context,wait);
+    const wait=s.counting-Date.now();
+    s.cue=plan??countPlan(app.api);
+    s.cancelDrums=drums(app.api.player.output.context,wait,s.cue);
     s.countdown=setInterval(()=>redraw(s),100);
     s.alarm=setTimeout(()=>{
-      cancelStart(s);
-      if(session!==s || !s.jam?.joined || s.offline) return;
+      if(session!==s || !s.jam?.joined || s.offline)return cancelStart(s);
+      cancelStart(s,true);
       const api=app.api;
       if(api.playerState!==1) api.play();
       tape.begin(s);
@@ -419,7 +494,9 @@ export function createRehearsal(app) {
   function setJam(s,jam) {
     const old=s.jam;
     const wasLinked=linked(s);
+    if(jam?.joined&&punch.active)punch.stop();
     s.jam=jam;
+    if(old?.joined!==jam?.joined)punch.monitor();
     if(!jam?.leader)el('jam-responses').hidden=el('jam-warning').hidden=true;
     if(!jam?.listening) audio.setListening(false);
     syncAccompaniment(s);
@@ -454,7 +531,7 @@ export function createRehearsal(app) {
     for(const id of controls) el(id).inert=following;
     if(app.api) {
       app.api.settings.player.enablePlaybackRangeSelection=!joined && !app.api.playbackRange;
-      app.api.countInVolume=!joined && el('count-in').checked ? .85 : 0;
+      app.api.countInVolume=0;
     }
   }
 
@@ -463,17 +540,8 @@ export function createRehearsal(app) {
   function follow(s,packet) {
     const {state,start}=packet;
     const {api,band}=app;
-    if(!linked(s)) {
-      // Show the proposed range without taking over anyone's playback.
-      if(!s.jam.leader && !app.band.resume && api.isReadyForPlayback && api.playerState!==1) {
-        const preview=JSON.stringify(state.loop);
-        if(s.loop!==preview) {
-          setLoop(state.loop,app);
-          s.loop=preview;
-        }
-      }
-      return;
-    }
+    // The invitation shows the proposed range. Keep personal practice intact until start.
+    if(!linked(s))return;
     if(!s.jam.leader) {
       if(band.shift!==state.shift) {
         app.shiftBy(state.shift);
@@ -499,7 +567,7 @@ export function createRehearsal(app) {
         if(api.playerState!==1 && Date.now()-s.justStarted>450) api.play();
       }
     }
-    if(start) countdown(s,start);
+    if(start) countdown(s,start,state.countIn);
     else {
       cancelStart(s);
       s.start=0;
@@ -525,6 +593,7 @@ export function createRehearsal(app) {
       if(command==='invite') Object.assign(data,{targets:s.targets,record:el('record-enable').checked,replay:el('replay-enable').checked});
       if((s.jam?.leader || command==='invite') && s.revision && app.api) {
         data.transport=sample(app);
+        if(command==='start')data.countIn=countPlan(app.api,data.transport.tick,data.transport.speed);
         if(app.band.resume) data.transport.playing=app.band.resume.play;
       }
       const checkOp=check.submitted();
@@ -559,6 +628,7 @@ export function createRehearsal(app) {
     } catch(e) {
       if(session!==s) return;
       if(!e.status || e.status>=500) audio.stop('房间连接中断，已关闭音频。');
+      if(e.status===403&&e.message==='排练室暂未开放')return setEnabled(false);
       if(command==='listen') audio.setListening(false);
       if(e.status===409) app.message(e.message);
       else if(e.status || Date.now()-s.lastSeen>15000 || e.message==='本机无法应用发起人的变调') {
@@ -586,6 +656,7 @@ export function createRehearsal(app) {
     if(!s || s.pending || s.command || s.offline || !s.revision || s.loading || s.publishing) return;
     const api=app.api;
     if(['invite','accept','listen','start'].includes(command)) {
+      app.cancelPrecount();
       if(!api.isReadyForPlayback || app.band.resume) return app.message('曲谱正在加载，请稍候。');
       api.player.output.activate();
       app.startFollowing();
@@ -661,6 +732,7 @@ export function createRehearsal(app) {
     picker.close();
     setJam(s,null);
     session=null;
+    punch.monitor();
     tape.reset();
     audio.resetRoom();
     check.close();
@@ -710,8 +782,12 @@ export function createRehearsal(app) {
     el('room-instruction').textContent='打开曲谱后，任何成员都能发起合练。受邀队友可选择演奏、旁听或拒绝。';
     el('room-change').hidden=el('room-picker').hidden=!host;
     if(host) {
+      clearTimeout(songTimer);el('room-query').value='';s.offset=0;
+      el('room-prev').disabled=el('room-more').disabled=true;
       s.playlist=preferredGroup??(previous?.band?'band:'+previous.band:'');
       fillSongs(preferredGroup || previous?.ext==='pdf'?null:previous);
+      findSongs();
+      app.loadChoices().then(()=>{if(session===s)fillSongs();}).catch(e=>app.message(e.message));
     }
     preferredGroup=null;
     form.hidden=true;
@@ -856,11 +932,14 @@ export function createRehearsal(app) {
     let room;
     try {
       await info();
-      room=host?await request('create',null,{name,relay:el('room-route').value==='relay'}):await request('join',{id,key:''},{name});
-      app.remember(name);
+      const identity=app.account()?await app.roomPass():{name};
+      room=host?await request('create',null,{...identity,relay:el('room-route').value==='relay'}):await request('join',{id,key:''},identity);
+      if(!enabled)throw Error('排练室暂未开放');
+      if(!app.account())app.remember(name);
       enter(room,host);
     } catch(e) {
       if(room) request('leave',room).catch(()=>{});
+      if(e.status===403&&e.message==='排练室暂未开放')return setEnabled(false);
       error(e.status || e.name==='Error'?e.message:'无法连接排练室，请检查网络后重试。');
     } finally {
       submit.textContent=caption;
@@ -874,5 +953,5 @@ export function createRehearsal(app) {
     if(session?.host) {session.playlist=group;open();fillSongs(null,true);}
     else {if(!session) preferredGroup=group;open();}
   }
-  return {leave,toggle,select,browse,openGroup,get active(){return !!session;},get linked(){return linked(session);}};
+  return {setEnabled,punch,leave,toggle,select,browse,openGroup,get active(){return !!session;},get linked(){return linked(session);}};
 }

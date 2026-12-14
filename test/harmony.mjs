@@ -53,7 +53,7 @@ assert.deepEqual(analyze([guitar([[0,960,48,52,55],[1920,1920,43,47,50]])]),
 assert.deepEqual(analyze([guitar([[0,3840,48,52,55]]),track('Bass',33,[[[0,3840,40]]]),
   track('Keyboard',0,[[[0,3840,60,64,67,71]]]),track('Lead',27,[[[0,960,74],[960,960,76],[1920,960,77],[2880,960,79]]])]),
   [[[0,3840,'Cmaj7/E']]]);
-const score=a.importer.ScoreLoader.loadScoreFromBytes(readFileSync(new URL('../web/scores/coast.gp',import.meta.url)));
+const score=a.importer.ScoreLoader.loadScoreFromBytes(readFileSync(new URL('../seed/coast.gp',import.meta.url)));
 for (const bar of score.tracks[1].staves[0].bars) bar.voices[0].beats[0].text=null;
 const result=chordMap(score);
 assert.equal(result.inferred,true);

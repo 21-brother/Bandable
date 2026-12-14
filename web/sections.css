@@ -87,3 +87,10 @@
 @container(max-width:330px){
   .structure-head #repeat-section svg{display:none}
 }
+
+#section-strip.pending-range .segment[aria-pressed=true]{outline:2px dashed #7280ba;outline-offset:-2px;border-inline:0}
+#loop-selection{background:var(--wash);color:var(--deep)}
+@container(max-width:540px){
+  .structure-head{flex-wrap:wrap;gap:4px}
+  .structure-head #selection-summary,.structure-head #section-position,#repeat-section svg{display:none}
+}

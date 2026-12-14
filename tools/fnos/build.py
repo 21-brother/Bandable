@@ -61,6 +61,10 @@ disable_authorization_path=false""")
         dict(type='tips',helpText='可先留空。启动后点击应用图标查看后端状态，接入时再填写网页允许访问的网页地址并重启。'),
         dict(type='text',field='wizard_frontend',label='网页地址（填 https://bandable.example.com）',
              rules=[dict(pattern=r'^(https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/?|)$',message='请输入 HTTPS 域名和可选端口，不含路径')]),
+        dict(type='text',field='wizard_admin',label='管理员账号 ID（内容审核与用户封禁，多个用英文逗号隔开）'),
+        dict(type='text',field='wizard_super',label='超级管理员账号 ID（个人主页复制，多个用英文逗号隔开）'),
+        dict(type='tips',helpText='超级管理员可管理容量和任免管理员。此处指定的角色只能在飞牛中变更。超级管理员留空时停用网页授予的管理员权限。'),
+        dict(type='text',field='wizard_mb_contact',label='MusicBrainz 在线查询联系邮箱或 HTTPS 网址（留空关闭，商用需先确认服务授权）'),
         dict(type='tips',helpText='仅在已有 TURN 中继服务时填写以下两项，否则留空。请限制服务访问范围。'),
         dict(type='text',field='wizard_turn_url',label='TURN 地址（多个用英文逗号隔开）'),
         dict(type='password',field='wizard_turn_secret',label='TURN 共享密钥（选填）'),
@@ -73,10 +77,19 @@ disable_authorization_path=false""")
                     'config_callback':'storage-callback'}.get(cmd.name)
             write(cmd,(HERE/script).read_text(encoding='utf8') if script else '#!/bin/sh\nexit 0')
     logo(d)
+DEPS = {
+    'pinyin-pro': ['package.json','LICENSE','dist/index.js','dist/index.mjs'],
+    'opencc-js': ['package.json','LICENSE','THIRD_PARTY_LICENSES.md','LICENSES/Apache-2.0.txt','dist/esm/t2cn.js'],
+}
+DEP_FILES = ['node_modules/'+pkg+'/'+name for pkg,files in DEPS.items() for name in files]
 def payload(repo,d,arch,cache):
     a=d/'app'
-    for name in ['api.mjs','sidecar.mjs','rooms.mjs','hub.mjs','teams.mjs','media.mjs','captcha.mjs']:
+    for name in ['api.mjs','sidecar.mjs','rooms.mjs','hub.mjs','teams.mjs','moderation.mjs','media.mjs','captcha.mjs','catalog.mjs','safety.mjs','submissions.mjs','search.mjs','accounts.mjs','works.mjs','musicbrainz.mjs']:
         shutil.copyfile(repo/name,a/name)
+    for rel in DEP_FILES:
+        path=Path(rel)
+        (a/path).parent.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(repo/path,a/path)
     shutil.copyfile(HERE/'probe.cjs',a/'probe.cjs')
     archive=cache/f'node-{arch}.tar.xz'
     if hashlib.sha256(archive.read_bytes()).hexdigest()!=ARCH[arch][2]:
@@ -134,13 +147,19 @@ def verify(out,arch):
         for phase in ['install','upgrade','config']:
             assert b'media-location' in f.extractfile('cmd/'+phase+'_callback').read()
     with tarfile.open(fileobj=io.BytesIO(inner)) as f:
+        forbidden={'.gp','.gp3','.gp4','.gp5','.gpx','.xml','.musicxml','.mxl','.pdf','.riffpack','.db','.sqlite','.webm','.wav','.ogg','.m4a'}
+        for member in f:
+            path=Path(member.name.lower())
+            assert not {'seed','scores','recordings','storage','library.json'}.intersection(path.parts), member.name
+            assert path.suffix not in forbidden, member.name
         assert f.getmember('bin/node').mode==0o755
         elf=f.extractfile('bin/node').read(20)
         assert elf[:6]==b'\x7fELF\x02\x01' and int.from_bytes(elf[18:20],'little')==ARCH[arch][1]
         assert not any('sqlite' in n or n.startswith(('work/','test/','/')) or '..' in Path(n).parts for n in f.getnames())
         assert json.load(f.extractfile('ui/config'))['.url']['riffroom.Application']['port']=='18377'
-        assert not any(n.startswith(('web/','node_modules/')) for n in f.getnames())
-        for name in ('probe.cjs','api.mjs','sidecar.mjs','rooms.mjs','hub.mjs','teams.mjs','media.mjs','captcha.mjs','bin/LICENSE'):
+        assert not any(n.startswith('web/') for n in f.getnames())
+        assert {m.name for m in f.getmembers() if m.isfile() and m.name.startswith('node_modules/')}==set(DEP_FILES)
+        for name in ('probe.cjs','api.mjs','sidecar.mjs','rooms.mjs','hub.mjs','teams.mjs','moderation.mjs','media.mjs','captcha.mjs','catalog.mjs','safety.mjs','submissions.mjs','search.mjs','accounts.mjs','works.mjs','musicbrainz.mjs','bin/LICENSE'):
             assert f.getmember(name).size>0
 if __name__=='__main__':
     parser=argparse.ArgumentParser()

@@ -1,3 +1,9 @@
+import {createSubmissions} from './submissions.mjs';
+import {limiter,validateAudio} from './safety.mjs';
+import {accounts} from './accounts.mjs';
+import {musicBrainz} from './musicbrainz.mjs';
+import {createCatalog,validateScore} from './catalog.mjs';
+import {moderation} from './moderation.mjs';
 import {createTeams} from './teams.mjs';
 import {maxExtra,validateExtra,validHash} from './sidecar.mjs';
 import {DatabaseSync} from 'node:sqlite';
@@ -16,7 +22,6 @@ function label(v,max=40){
   check(typeof v==='string' && v.trim() && v.length<=max,'请填写有效内容，最多 '+max+' 个字符');
   return v.trim();
 }
-const originals=new Set(['coast','train','sunset','tide','pine','Canon_in_D','Fur_Elise_Easy_Piano','Erik_Satie_-_Gymnopedie_No.1']);
 async function read(req,max) {
   const chunks=[];
   let size=0;
@@ -41,6 +46,9 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
     CREATE INDEX IF NOT EXISTS asset_sha ON score_assets(sha);
     CREATE TABLE IF NOT EXISTS extra_data(digest TEXT PRIMARY KEY,body TEXT NOT NULL,size INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS extra_links(scope TEXT NOT NULL,song TEXT NOT NULL,sha TEXT NOT NULL,digest TEXT NOT NULL REFERENCES extra_data(digest),PRIMARY KEY(scope,song));
+    CREATE TABLE IF NOT EXISTS personal_reviews(
+      scope TEXT NOT NULL,song TEXT NOT NULL,title TEXT NOT NULL,updated INTEGER NOT NULL,
+      PRIMARY KEY(scope,song),FOREIGN KEY(scope,song) REFERENCES extra_links(scope,song) ON DELETE CASCADE);
     CREATE INDEX IF NOT EXISTS extra_digest ON extra_links(digest);
     CREATE TABLE IF NOT EXISTS bands(id TEXT PRIMARY KEY,name TEXT,owner TEXT,invite TEXT UNIQUE);
     CREATE TABLE IF NOT EXISTS members(band TEXT,uid TEXT,PRIMARY KEY(band,uid));
@@ -56,28 +64,69 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
   const one=(q,...a)=>db.prepare(q).get(...a);
   const all=(q,...a)=>db.prepare(q).all(...a);
   const run=(q,...a)=>db.prepare(q).run(...a);
-  const attempts=new Map();
+  const take=limiter();
+  const music=musicBrainz({env,fail,check,label});
+  // Keep an audit trail without credentials, session IDs, file contents or IP addresses.
+  db.exec(`CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY,at INTEGER,actor TEXT,action TEXT,status INTEGER,target TEXT);
+    CREATE INDEX IF NOT EXISTS event_time ON events(at);`);
+  const log=db.prepare('INSERT INTO events(at,actor,action,status,target) VALUES(?,?,?,?,?)');
+  const sensitive=new Set(['room-policy','signup-policy','signup-generate','signup-revoke','list-pin','account-update','quota-update','organize','cloud-save','register','login','logout','password','upload','cloud-remove','publish','unpublish','submit-score','judge-score','withdraw-score','catalog-feature','catalog-work','catalog-credits','catalog-delete','catalog-batch','catalog-edit','catalog-import','catalog-create','moderate','stem','stem-delete','remove','dissolve','transfer','extra-save','review-file']);
+  async function passwordDigest(password,salt){
+    if(deriving>=4)fail(503,'登录繁忙，请稍后重试');
+    deriving++;
+    try{return await derive(password,salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024});}
+    finally{deriving--;}
+  }
   const transaction=fn=>{
     db.exec('BEGIN IMMEDIATE');
     try { fn();db.exec('COMMIT'); } catch(e) {db.exec('ROLLBACK');throw e;}
   };
-  const teams=createTeams({db,one,all,run,transaction,fail,check,label,key,cleanup,media});
-  let nextPurge=0;
-  function song(id,scope) {
-    const meta=originals.has(id)?{id}:one('SELECT id,title,ext,level AS difficulty FROM score_assets LEFT JOIN ratings ON asset=id WHERE id=?',id);
-    if(!meta)return null;
-    return {...meta,reviewed:!!one('SELECT 1 FROM extra_links WHERE scope=? AND song=?',scope,id)};
+  const access=accounts({db,one,all,run,transaction,check,fail,label,env,hash});
+  const teams=createTeams({db,one,all,run,transaction,fail,check,label,key,cleanup,media,access});
+  const mod=moderation({access,db,one,all,run,transaction,fail,check,label,key,env});
+  let library;
+  try{library=createCatalog({access,db,one,all,run,transaction,fail,check,label,key,hash,media,cleanup});}
+  catch(e){db.close();throw e;}
+  const submissions=createSubmissions({db,one,all,run,transaction,fail,check,label,key,hash,library,media,take});
+  // Room APIs never receive the account cookie. Issue a short-lived single-use
+  // pass bound to the session, and resolve the display name on the server.
+  const roomPasses=new Map();
+  db.exec(`CREATE TABLE IF NOT EXISTS room_policy(id INTEGER PRIMARY KEY,enabled INTEGER NOT NULL,version INTEGER NOT NULL);
+    INSERT OR IGNORE INTO room_policy VALUES(1,1,1);`);
+  let roomPolicy=one('SELECT enabled,version FROM room_policy WHERE id=1');
+  let nextPurge=0,uploads=0,deriving=0;
+  // Resolve each collection in one query, even when a public playlist has 100 scores.
+  const collectionQuery=(source,ref,order)=>db.prepare(`
+    SELECT c.*,x.song,${source==='scores'?'x.added':'NULL'} AS added,a.title AS assetTitle,
+      a.ext AS assetExt,r.level AS assetLevel,e.digest AS reviewed
+    FROM ${source} x
+    LEFT JOIN score_assets a ON x.song=a.id
+    LEFT JOIN catalog c ON x.song=c.id ${source==='entries'?'OR c.sha=a.sha':''}
+    LEFT JOIN ratings r ON r.asset=a.id
+    LEFT JOIN extra_links e ON e.song=x.song AND e.scope=?
+    WHERE x.${ref}=? ORDER BY ${order}`);
+  const publicSong=row=>row.id?{...song(row),id:row.song,catalogId:row.id}:{id:row.song,ext:row.assetExt||'gp',title:'曲谱未上架',unavailable:true};
+  const listSongs=collectionQuery('entries','list','x.pos');
+  const bandSongs=collectionQuery('scores','band','x.rowid DESC');
+  function song({song:id,added,assetTitle:title,assetExt:ext,assetLevel:difficulty,reviewed,...item}) {
+    if(item.id&&!item.active||!item.id&&!title)return {id,title:'曲谱已下架',unavailable:true,ext:item.ext||ext||'gp'};
+    return {...(item.id?library.meta(item):{id,title,ext,difficulty}),reviewed:!!reviewed};
   }
   function checkSource(id,sha){
     check(validHash(sha),'曲谱标识无效');
-    if(!originals.has(id))check(!!one("SELECT 1 FROM score_assets WHERE id=? AND sha=? AND ext!='pdf'",id,sha),'原谱不匹配');
+    const item=library.get(id);
+    if(item)check(item.active&&item.sha===sha&&item.ext!=='pdf','原谱已下架或不匹配');
+    else check(!!one("SELECT 1 FROM score_assets WHERE id=? AND sha=? AND ext!='pdf'",id,sha),'原谱不匹配');
   }
   function cleanExtras(){
     run('DELETE FROM extra_data WHERE NOT EXISTS(SELECT 1 FROM extra_links l WHERE l.digest=extra_data.digest)');
   }
   function cleanup(owner){
-    run('DELETE FROM score_assets WHERE owner=? AND pending<? AND id NOT IN (SELECT song FROM entries UNION SELECT song FROM scores)',owner,Date.now());
-    run('DELETE FROM score_bytes WHERE NOT EXISTS(SELECT 1 FROM score_assets a WHERE a.sha=score_bytes.sha)');
+    const removed=all(`DELETE FROM score_assets WHERE owner=? AND pending<?
+      AND NOT EXISTS(SELECT 1 FROM entries WHERE song=score_assets.id)
+      AND NOT EXISTS(SELECT 1 FROM scores WHERE song=score_assets.id)
+      AND NOT EXISTS(SELECT 1 FROM cloud_scores WHERE song=score_assets.id) RETURNING sha`,owner,Date.now());
+    for(const {sha} of removed)run('DELETE FROM score_bytes WHERE sha=? AND NOT EXISTS(SELECT 1 FROM score_assets WHERE sha=?) AND NOT EXISTS(SELECT 1 FROM catalog WHERE sha=?) AND NOT EXISTS(SELECT 1 FROM submissions WHERE sha=? AND state=\'pending\')',sha,sha,sha,sha);
     cleanExtras();
   }
   function limitScope(scope){
@@ -91,46 +140,95 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
     run('INSERT INTO extra_links SELECT ?,?,?,digest FROM extra_links WHERE scope=? AND song=?',
         scope,id,sha,'user:'+uid,sha);
   }
+  const recentOpens=new Map();
   const handler=async (req,res,path)=>{
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Content-Type-Options','nosniff');
     res.setHeader('Cross-Origin-Resource-Policy','same-origin');
-    const json=(data,status=200)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
+    let actor='',target='',statusCode=200,commit=true;
+    const action=path.slice(5);
+    const json=(data,status=200)=>{statusCode=status;res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data));};
     try {
       const origin=publicOrigin||((req.socket.encrypted?'https://':'http://')+req.headers.host);
       const allowed=req.headers.origin===origin;
       if(req.method!=='POST' || req.headers['x-riffroom']!=='1' || !allowed) fail(403,'请从乐队有谱页面操作');
       const secure=req.headers.origin.startsWith('https://');
-      const action=path.slice(5);
-      const raw=await read(req,action==='upload'?12*1024*1024:action==='stem'?16*1024*1024:action==='extra-save'?maxExtra+2048:32768);
-      const data=action==='upload'|| action==='stem'?JSON.parse(decodeURIComponent(req.headers['x-score']||'{}')):JSON.parse(raw.toString()||'{}');
-      const now=Date.now();
-      if(now>=nextPurge){teams.purge(now);nextPurge=now+3600000;}
+      const peer=req.socket.remoteAddress||'loopback';
+      take('peer:'+peer,600,2400);
+      const binary=['upload','submit-score','catalog-create','catalog-import','stem'].includes(action);
       const token=hash(/(?:^|;\s*)riff_session=([a-f0-9]+)/.exec(req.headers.cookie??'')?.[1]??'');
-      const me=one('SELECT id,name FROM users JOIN sessions ON uid=id WHERE token=? AND until>?',token,now);
+      const session=()=>one('SELECT u.id,p.name FROM users u JOIN sessions s ON s.uid=u.id LEFT JOIN public_users p ON p.id=u.id WHERE s.token=? AND s.until>?',token,Date.now());
+      const user=session();
+      actor=user?.id||'';
+      const principal=actor||'guest:'+peer;
+      if(['catalog','catalog-admin','public-lists','public-list','band-songs','board','home','notifications'].includes(action))take('browse:'+principal,actor?90:200,actor?240:600);
+      else if(['file','stem-audio','review-file'].includes(action))take('file:'+principal,actor?36:90,actor?90:240);
+      else if(!['chat','captcha','login','register','logout','extra','stems','sheet','cloud'].includes(action))take('write:'+principal,180,240);
+      if(binary){
+        if(!user)fail(401,'请先登录');
+        if(mod.banned(user.id)||action.startsWith('catalog-')&&!mod.admin(user.id))fail(403,'无权上传');
+        if(action==='stem'){
+          let ref;
+          try{ref=JSON.parse(decodeURIComponent(req.headers['x-score']||'{}'));}catch{fail(400,'录音信息无效');}
+          if(typeof ref?.band!=='string'||!one('SELECT 1 FROM members WHERE band=? AND uid=?',ref.band,user.id))fail(403,'仅乐队成员可上传');
+        }
+        take('upload:'+actor,user.id&&mod.admin(actor)?120:36,120);
+        if(uploads>=4)fail(503,'上传繁忙，请稍后重试');
+        uploads++;
+      }
+      let raw;
+      try{
+        raw=await read(req,action==='catalog-import'?17*1024*1024:action==='upload'||action==='submit-score'||action==='catalog-create'?12*1024*1024:action==='stem'?16*1024*1024:action==='extra-save'?maxExtra+2048:action==='organize'?512*1024:32768);
+      }finally{if(binary)uploads--;}
+      const data=binary?JSON.parse(decodeURIComponent(req.headers['x-score']||'{}')):JSON.parse(raw.toString()||'{}');
+      const now=Date.now();
+      check(data&&typeof data==='object'&&!Array.isArray(data));
+      if(user?.id!==session()?.id)fail(401,'会话已变化，请重新登录');
+      if(['catalog-import','catalog-delete'].includes(action)&&data.preview===true)commit=false;
+      const reference=data.id??data.target??data.band;
+      if(typeof reference==='string'&&/^[a-zA-Z0-9_.:-]{1,120}$/.test(reference))target=reference;
+      if(now>=nextPurge){
+        teams.purge(now);
+        run('DELETE FROM events WHERE at<? OR seq<=(SELECT max(seq)-50000 FROM events)',now-90*86400000);
+        run('DELETE FROM sessions WHERE until<=?',now);
+        for(const row of all('SELECT DISTINCT owner FROM score_assets WHERE pending>0 AND pending<? LIMIT 50',now))cleanup(row.owner);
+        media.collect();
+        nextPurge=now+3600000;
+      }
+      const me=session();
+      if(me){
+        if(action!=='logout'&&mod.banned(me.id))fail(403,'此账号已被封禁');
+        Object.assign(me,access.policy(me.id));
+      }
       const uid=me?.id??'';
       const cookie=(t,age)=>res.setHeader('Set-Cookie','riff_session='+t+'; Path=/api/v1/hub/; Max-Age='+age+'; HttpOnly; SameSite=Strict'+(secure?'; Secure':''));
-      if(action==='captcha')return json(captcha.issue(req.socket.remoteAddress));
+      if(action==='captcha'){
+        const registration=access.registration();
+        return json(registration.mode==='closed'?{registration}:{...captcha.issue(req.socket.remoteAddress),registration});
+      }
       if(action==='register'||action==='login'){
         const host=new URL(origin).hostname;
         if(!secure && (!['127.0.0.1','localhost','[::1]'].includes(host) || !['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)))
           fail(403,'登录需使用 HTTPS 或本机地址，访客仍可排练');
         const name=label(data.name,24);
         check(typeof data.password==='string' && data.password.length>=8 && data.password.length<=128,'密码需为 8–128 个字符');
-        for(const [k,v] of attempts) if(v.until<now) attempts.delete(k);
-        const ip=req.socket.remoteAddress;
-        const a=attempts.get(ip)??{until:now+60000,count:0};
-        attempts.set(ip,a);
-        if(++a.count>20) fail(429,'请稍后再试');
-        if(action==='register')await captcha.verify(data,new URL(origin).hostname);
-        const user=one('SELECT * FROM users WHERE name=?',name);
+        take('auth:'+peer,24,30);
+        if(action==='login')take('name:'+hash(name.toLowerCase()),8,8);
+        if(action==='register'){
+          if(access.registration().mode==='closed')access.checkSignup();
+          await captcha.verify(data,new URL(origin).hostname);
+          access.checkSignup(data.signupCode);
+        }
+        const user=action==='login'?one('SELECT * FROM users WHERE name=?',name):null;
         const salt=user?.salt??key();
-        const digest=await derive(data.password,salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024});
+        const digest=await passwordDigest(data.password,salt);
         let id=user?.id;
         if(action==='register'){
           id=key();
-          if(!run('INSERT OR IGNORE INTO users VALUES(?,?,?,?)',id,name,salt,digest).changes) fail(409,'该昵称已被注册');
-        } else if(!user || !timingSafeEqual(digest,user.digest)) fail(401,'昵称或密码错误');
+          access.register(id,name,data.nickname,salt,digest,data.signupCode);
+        } else if(!user || !timingSafeEqual(digest,user.digest)||!one('SELECT 1 FROM users WHERE id=? AND salt=?',user.id,salt)) fail(401,'用户名或密码错误');
+        if(mod.banned(id))fail(403,'此账号已被封禁 · '+mod.banned(id).reason);
+        actor=id;
         const t=key();
         run('DELETE FROM sessions WHERE until<=? OR token=?',now,token);
         run('INSERT INTO sessions VALUES(?,?,?)',hash(t),id,now+604800000);
@@ -138,26 +236,95 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
         return json({ok:true});
       }
       if(action==='logout'){run('DELETE FROM sessions WHERE token=?',token);cookie('',0);return json({ok:true});}
+      if(['submit-score','my-submissions','judge-score','review-file','withdraw-score'].includes(action)){
+        const result=submissions(action,me,data,raw,now);
+        if(action!=='review-file')return json(result);
+        res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment','Content-Length':result.length});
+        return res.end(result);
+      }
       if(action==='board')return json(teams.board(uid,data));
-      if(action==='home'){
-        const lists=all(`SELECT l.id,l.name,u.name AS author,l.owner=? AS mine,
+      if(action==='music-match'){
+        const result=await music.lookup(me,data);
+        const fresh=session();
+        if(!fresh||fresh.id!==uid||!mod.admin(uid)||mod.banned(uid))fail(403,'管理权限已变化');
+        return json(result);
+      }
+      if(action==='catalog-admin'){
+        return json({...library.edit(action,me,data,raw,now),musicEnabled:music.enabled,canDelete:me.role==='super'});
+      }
+      if(action==='catalog')return json(library.browse(data));
+      if(['catalog-create','catalog-feature','catalog-work','catalog-credits','catalog-delete','catalog-batch','catalog-edit','catalog-import'].includes(action))return json(library.edit(action,me,data,raw,now));
+      if(['cloud','cloud-save','cloud-remove'].includes(action))return json(library.cloud(action,uid,data,now));
+      const teamSongs=(band,mine)=>bandSongs.all('band:'+band,band).map(x=>({...song(x),removable:!!mine||x.added===uid}));
+      if(action==='band-songs'){
+        const band=label(data.band,48);
+        const access=one('SELECT b.owner=? mine FROM bands b JOIN members m ON b.id=m.band WHERE b.id=? AND m.uid=?',uid,band,uid);
+        if(!access)fail(403,'仅乐队成员可访问');
+        const songs=teamSongs(band,access.mine);
+        teams.progress(uid,band,songs);
+        return json({songs,setlist:all('SELECT song FROM setlist WHERE band=? ORDER BY pos',band).map(x=>x.song)});
+      }
+      if(action==='home'||action==='public-list'||action==='public-lists'){
+        const detail=action==='public-list';
+        const sql=`SELECT l.id,l.name,u.name AS author,l.owner=? AS mine,
+          (SELECT seq FROM list_pins WHERE list=l.id) pin,
           CASE WHEN l.owner=? THEN l.local END AS local,
+          (SELECT count(*) FROM entries WHERE list=l.id) AS count,
           (SELECT count(*) FROM likes WHERE list=l.id) AS stars,
           EXISTS(SELECT 1 FROM likes WHERE list=l.id AND uid=?) AS liked
-          FROM lists l JOIN users u ON l.owner=u.id ORDER BY stars DESC,updated DESC LIMIT 60`,uid,uid,uid);
-        for(const l of lists) l.songs=all('SELECT song FROM entries WHERE list=? ORDER BY pos',l.id).map(x=>song(x.song,'list:'+l.id));
+          FROM public_lists l JOIN public_users u ON l.owner=u.id`;
+        if(action==='public-lists'){
+          const q=data.q?label(data.q,80).toLowerCase():'',offset=data.offset??0;
+          check(Number.isSafeInteger(offset)&&offset>=0);
+          if(data.liked&&!uid)fail(401,'请先登录');
+          const where=' WHERE (instr(lower(l.name),?) OR instr(lower(u.name),?))'+(data.liked?' AND EXISTS(SELECT 1 FROM likes WHERE list=l.id AND uid=?)':'');
+          const args=data.liked?[q,q,uid]:[q,q];
+          const total=one('SELECT count(*) n FROM public_lists l JOIN public_users u ON l.owner=u.id'+where,...args).n;
+          return json({total,items:all(sql+where+' ORDER BY '+(data.liked?'':'pin DESC,')+'stars DESC,l.updated DESC,l.id LIMIT 12 OFFSET ?',uid,uid,uid,...args,offset)});
+        }
+        if(detail){
+          const l=one(sql+' WHERE l.id=?',uid,uid,uid,label(data.id,100));
+          if(!l)fail(404,'歌单不存在或已下架');
+          return json({...l,songs:listSongs.all('list:'+l.id,l.id).map(publicSong)});
+        }
+        const lists=all(sql+' ORDER BY pin DESC,stars DESC,updated DESC LIMIT 60',uid,uid,uid);
+        // Previous Workers builds still need inline tracks during a rolling upgrade.
+        if(!data.summary)for(const l of lists)l.songs=listSongs.all('list:'+l.id,l.id).map(publicSong);
+        if(me)Object.assign(me,one('SELECT p.nick,p.tag,p.ref,u.name AS login FROM users u JOIN public_users p ON p.id=u.id WHERE u.id=?',uid));
         const bands=all('SELECT b.id,b.name,b.owner=? AS mine FROM bands b JOIN members m ON m.band=b.id WHERE m.uid=?',uid,uid);
         for(const b of bands){
-          b.songs=all('SELECT song,added FROM scores WHERE band=? ORDER BY rowid DESC',b.id).map(x=>({...song(x.song,'band:'+b.id),removable:!!b.mine || x.added===uid}));
-          b.people=all('SELECT name FROM members JOIN users ON users.id=uid WHERE band=?',b.id).map(x=>x.name);
+          if(data.summary){
+            b.songCount=one('SELECT count(*) n FROM scores WHERE band=?',b.id).n;
+            b.setCount=one('SELECT count(*) n FROM setlist WHERE band=?',b.id).n;
+          }else b.songs=teamSongs(b.id,b.mine);
+          b.people=all('SELECT name FROM members JOIN public_users ON public_users.id=uid WHERE band=?',b.id).map(x=>x.name);
           if(b.mine) b.invite=one('SELECT invite FROM bands WHERE id=?',b.id).invite;
         }
         const publications=all('SELECT local,id,name FROM lists WHERE owner=?',uid);
-        return json({me:me??null,bands,lists,publications,...teams.details(me,bands),teams:true});
+        return json({me:me??null,bands,lists,registration:access.registration(),roomsEnabled:!!roomPolicy.enabled,roomVersion:roomPolicy.version,publications,...teams.details(me,bands),teams:true,support:true,notifications:true,handles:true});
       }
       const {band,id}=data;
+      if(action==='score-open'){
+        take('open:'+principal,60,120);
+        if(!library.visible(label(id,120)))return json({counted:false});
+        const bucket=hash(principal+'|'+id);
+        if(recentOpens.get(bucket)>now)return json({counted:false});
+        if(recentOpens.size>=10000)recentOpens.delete(recentOpens.keys().next().value);
+        recentOpens.set(bucket,now+300000);
+        run('UPDATE catalog_detail SET clicks=clicks+1 WHERE song=?',id);
+        return json({counted:true});
+      }
       if(action==='file'){
-        const f=one(`SELECT sha,size,extension FROM score_assets JOIN score_bytes USING(sha) WHERE id=? AND (owner=? OR EXISTS(SELECT 1 FROM entries WHERE song=score_assets.id)
+        check(typeof id==='string'&&id.length<=150);
+        const item=library.get(id);
+        if(item){
+          if(!library.canOpen(uid,id)&&(!me?.admin||library.meta(item).unavailable))fail(404,'曲谱不可用');
+          const stored=one('SELECT * FROM score_bytes WHERE sha=?',item.sha);
+          const content=media.read('scores',stored);
+          res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':content.length});
+          return res.end(content);
+        }
+        const f=one(`SELECT sha,size,extension FROM score_assets JOIN score_bytes USING(sha) WHERE id=? AND (owner=? OR EXISTS(SELECT 1 FROM entries JOIN public_lists l ON list=l.id WHERE song=score_assets.id AND EXISTS(SELECT 1 FROM catalog WHERE active=1 AND sha=score_assets.sha))
           OR EXISTS(SELECT 1 FROM scores JOIN members USING(band) WHERE song=score_assets.id AND uid=?))`,id,uid,uid);
         if(!f) fail(404,'无法读取这份曲谱');
         const content=media.read('scores',f);
@@ -168,7 +335,8 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
         check(validHash(sha),'曲谱标识无效');
         let scope,item,editable=false;
         if(data.list){
-          if(!one('SELECT 1 FROM entries WHERE list=? AND song=?',data.list,id))fail(404,'歌单里没有此谱');
+          if(!one('SELECT 1 FROM entries JOIN public_lists l ON list=l.id WHERE list=? AND song=?',data.list,id))fail(404,'歌单里没有此谱');
+          if(!library.visible(id)&&!one('SELECT 1 FROM score_assets a JOIN catalog c USING(sha) WHERE a.id=? AND c.active=1',id))fail(404,'曲谱未上架');
           scope='list:'+data.list;item=id;
         }else if(band){
           const access=one('SELECT b.owner,s.added FROM scores s JOIN bands b ON b.id=s.band JOIN members m ON m.band=b.id WHERE b.id=? AND s.song=? AND m.uid=?',band,id,uid);
@@ -194,6 +362,10 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
               const digest=hash(body);
               run('INSERT OR IGNORE INTO extra_data VALUES(?,?,?)',digest,body,Buffer.byteLength(body));
               run('INSERT INTO extra_links VALUES(?,?,?,?)',scope,item,sha,digest);
+              if(scope==='user:'+uid){
+                const title=typeof data.title==='string'?data.title.replace(/[\x00-\x1f]/g,' ').trim().slice(0,180):'';
+                run('INSERT OR REPLACE INTO personal_reviews VALUES(?,?,?,?)',scope,item,title,now);
+              }
               limitScope(scope);
             }
             cleanExtras();
@@ -205,18 +377,39 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
         return json({editable,extra:found?JSON.parse(found.body):null});
       }
       if(!uid) fail(401,'请先登录');
-      const result=teams.act(action,uid,data,now);
+      if(action==='room-policy'){
+        if(me.role!=='super')fail(403,'仅超级管理员可开关排练室');
+        if(data.account!==uid)fail(409,'账号已变化，请刷新');
+        check(typeof data.enabled==='boolean'&&Number.isSafeInteger(data.version));
+        transaction(()=>{
+          if(!run('UPDATE room_policy SET enabled=?,version=version+1 WHERE id=1 AND version=?',Number(data.enabled),data.version).changes)
+            fail(409,'排练室设置已变化，请刷新');
+          run('INSERT INTO decisions VALUES(?,?,?,?,?,?)',uid,'user',uid,'success',data.enabled?'开放排练室':'关闭排练室',now);
+        });
+        roomPolicy=one('SELECT enabled,version FROM room_policy WHERE id=1');
+        if(!roomPolicy.enabled){roomPasses.clear();handler.onRoomsClosed?.();}
+        return json({enabled:!!roomPolicy.enabled,version:roomPolicy.version});
+      }
+      if(action==='room-pass'){
+        if(!roomPolicy.enabled)fail(403,'排练室暂未开放');
+        check(data.account===uid,'登录账号已变化，请刷新页面');
+        for(const [k,v] of roomPasses)if(v.until<=now)roomPasses.delete(k);
+        if(roomPasses.size>=1024)fail(429,'请稍后再试');
+        const pass=key();
+        roomPasses.set(pass,{token,until:now+30000});
+        return json({pass});
+      }
+      if(['signup-admin','signup-policy','signup-generate','signup-revoke'].includes(action))return json(access.signupAdmin(action,uid,data,now));
+      if(['account-update','quota-update','quota-defaults'].includes(action))return json(access.manage(action,uid,data,now));
+      if(action==='organize')return json(access.organize(uid,data));
+      const result=mod.act(action,uid,data,now)??teams.act(action,uid,data,now);
       if(result)return json(result);
       if(action==='password'){
         check(typeof data.current==='string'&&data.current.length<=128&&typeof data.next==='string'&&data.next.length>=8&&data.next.length<=128&&data.current!==data.next,'新密码需为不同的 8–128 个字符');
-        const counter=attempts.get(uid)??{count:0,until:now+60000};
-        if(counter.until<now){counter.count=0;counter.until=now+60000;}
-        attempts.set(uid,counter);
-        if(++counter.count>5)fail(429,'请稍后重试');
+        take('password:'+uid,5,5);
         const u=one('SELECT * FROM users WHERE id=?',uid);
-        const opts={N:32768,r:8,p:3,maxmem:64*1024*1024};
-        if(!timingSafeEqual(await derive(data.current,u.salt,64,opts),u.digest))fail(403,'当前密码不正确');
-        const salt=key(),digest=await derive(data.next,salt,64,opts);
+        if(!timingSafeEqual(await passwordDigest(data.current,u.salt),u.digest))fail(403,'当前密码不正确');
+        const salt=key(),digest=await passwordDigest(data.next,salt);
         transaction(()=>{
           check(one('SELECT 1 FROM sessions WHERE token=? AND uid=?',token,uid)&&
             run('UPDATE users SET salt=?,digest=? WHERE id=? AND salt=?',salt,digest,uid,u.salt).changes,'账号已变化，请重新登录');
@@ -226,28 +419,37 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
       }
       if(action==='upload'){
         const meta=data;
-        check(raw.length && ['gp','gp3','gp4','gp5','gpx','mxl','xml','musicxml','pdf'].includes(meta.ext),'曲谱格式无效');
+        validateScore(raw,meta.ext,check);
+        if(meta.account!==undefined&&meta.account!==uid)fail(409,'账号已变化，请刷新');
         const sha=hash(raw),fileId='asset:'+hash(uid+':'+sha);
         transaction(()=>{
           cleanup(uid);
           if(!one('SELECT 1 FROM score_assets WHERE id=?',fileId)){
             const title=label(meta.title,150);
-            check(one('SELECT coalesce(sum(size),0) AS n FROM score_assets JOIN score_bytes USING(sha) WHERE owner=?',uid).n+raw.length<=128*1024*1024,'已达到 128 MB 账号曲谱空间上限');
+            const {bytes,quota}=access.profile(uid);
+            if(bytes+raw.length>quota)fail(409,'云空间不足，当前额度 '+quota/1048576+' MB，已用 '+(bytes/1048576).toFixed(2)+' MB');
             const ext=one('SELECT extension FROM score_bytes WHERE sha=?',sha)?.extension??meta.ext;
-            media.put('scores',raw,ext,sha);
-            run('INSERT OR IGNORE INTO score_bytes VALUES(?,?,?)',sha,raw.length,ext);
+            library.store(raw,ext,sha);
             run('INSERT INTO score_assets VALUES(?,?,?,?,?,?)',fileId,uid,title,meta.ext,sha,now+3600000);
+          }
+          if(meta.storeCloud===true){
+            check(meta.account===uid,'账号已变化，请重试');
+            library.pin(uid,fileId,now);
           }
           if(meta.ext!=='pdf'&&[1,2,3,4,5].includes(meta.difficulty))run('INSERT OR IGNORE INTO ratings VALUES(?,?)',fileId,meta.difficulty);
         });
         return json({id:fileId,sha256:sha});
       }
-      const ownSong=x=>typeof x==='string' && (originals.has(x) || !!one('SELECT 1 FROM score_assets WHERE id=? AND owner=?',x,uid));
+      const ownSong=x=>typeof x==='string' && (library.visible(x) || !!one('SELECT 1 FROM score_assets WHERE id=? AND owner=?',x,uid));
       if(action==='publish'){
+        if(data.account!==undefined&&data.account!==uid)fail(409,'账号已变化，请刷新');
         const ids=data.songs;
         check(Array.isArray(ids) && ids.length>0 && ids.length<=100 && new Set(ids).size===ids.length && ids.every(ownSong),'请选择 1–100 首可分享的曲谱');
+        for(const songId of ids)if(!library.visible(songId)&&!one('SELECT 1 FROM score_assets a JOIN catalog c USING(sha) WHERE a.id=? AND a.owner=? AND c.active=1',songId,uid))
+          fail(403,'公开歌单只能包含已上架的曲谱。请先投稿，审核通过后再公开。');
         const local=label(data.local,100),name=label(data.name,80);
         const list=one('SELECT id FROM lists WHERE owner=? AND local=?',uid,local)?.id??key();
+        check(!one("SELECT 1 FROM reviews WHERE kind='list' AND target=? AND state='hidden'",list),'歌单已被下架，请联系管理员');
         transaction(()=>{
           run('INSERT INTO lists VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,updated=excluded.updated',list,uid,local,name,now);
           run('DELETE FROM entries WHERE list=?',list);
@@ -266,7 +468,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
         run('DELETE FROM extra_links WHERE scope=?','list:'+id);
         cleanup(uid);
       } else if(action==='like'){
-        check(one('SELECT id FROM lists WHERE id=?',id),'歌单已下架');
+        check(one('SELECT id FROM public_lists WHERE id=?',id),'歌单已下架');
         if(data.like===true) run('INSERT OR IGNORE INTO likes VALUES(?,?)',id,uid);
         else run('DELETE FROM likes WHERE list=? AND uid=?',id,uid);
       } else if(action==='create'){
@@ -305,6 +507,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
             const {track,at,speed,shift}=data;
             check(raw.length && Number.isInteger(track) && track>=0 && track<4096 && Number.isFinite(at) && at>=0 && at<=86400000 &&
               [.5,.75,1,1.25,1.5].includes(speed) && Number.isInteger(shift) && Math.abs(shift)<=12);
+            validateAudio(raw);
             const existing=one('SELECT owner FROM stems WHERE band=? AND song=? AND track=?',band,id,track);
             if(existing && existing.owner!==uid)fail(409,'该轨道已有队友的录音');
             check(one('SELECT coalesce(sum(size),0) AS n FROM stems WHERE band=? AND NOT(song=? AND track=?)',band,id,track).n+raw.length<=128*1024*1024,'乐队录音已满');
@@ -314,7 +517,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
               run('INSERT INTO stems VALUES(?,?,?,?,?,?,?,?,?,?,?)',band,id,track,uid,key(),at,speed,shift,item.sha,item.size,item.extension);
             });
           } else if(action==='stems'){
-            return json(all('SELECT s.id,track,at,speed,shift,u.name AS owner,s.owner=? AS mine, EXISTS(SELECT 1 FROM bands WHERE id=s.band AND owner=?) AS captain FROM stems s JOIN users u ON s.owner=u.id WHERE band=? AND song=?',uid,uid,band,id));
+            return json(all('SELECT s.id,track,at,speed,shift,u.name AS owner,s.owner=? AS mine, EXISTS(SELECT 1 FROM bands WHERE id=s.band AND owner=?) AS captain FROM stems s JOIN public_users u ON s.owner=u.id WHERE band=? AND song=?',uid,uid,band,id));
           } else if(action==='stem-audio'){
             const clip=one('SELECT sha,size,extension FROM stems WHERE id=? AND band=? AND song=?',data.clip,band,id);
             if(!clip)fail(404,'乐队录音已删除');
@@ -329,7 +532,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
             if(!run('DELETE FROM notes WHERE band=? AND song=? AND uid=? AND id=?',band,id,uid,data.note).changes) fail(403,'只能删除自己的标注');
           } else if(action==='sheet'){
             return json({config:JSON.parse(one('SELECT config FROM configs WHERE band=? AND song=? AND uid=?',band,id,uid)?.config??'null'),
-              notes:all('SELECT n.id,bar,body,name,uid=? AS mine FROM notes n JOIN users u ON n.uid=u.id WHERE band=? AND song=? ORDER BY bar,n.rowid',uid,band,id)});
+              notes:all('SELECT n.id,bar,body,name,uid=? AS mine FROM notes n JOIN public_users u ON n.uid=u.id WHERE band=? AND song=? ORDER BY bar,n.rowid',uid,band,id)});
           } else if(action==='config'){
             check(!!data.config && typeof data.config==='object');
             run('INSERT OR REPLACE INTO configs VALUES(?,?,?,?)',band,id,uid,JSON.stringify(data.config));
@@ -337,12 +540,29 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
         }
       }
       return json({ok:true});
-    } catch(e) {json({error:e.status?e.message:'请求失败，请检查输入'},e.status??400);}
+    } catch(e) {
+      if(e.retry)res.setHeader('Retry-After',String(e.retry));
+      if(e instanceof SyntaxError||e instanceof URIError)return json({error:'参数格式错误'},400);
+      if(!e.status)console.error('Hub request failed',path,e.code||e.name);
+      json({error:e.status?e.message:'服务暂时不可用'},e.status??500);
+    }
     finally{
-      if(['upload','publish','unpublish','stem','stem-delete','remove'].includes(path.slice(5))){
+      if(commit&&sensitive.has(action)&&![429,503].includes(statusCode)&&(actor||['login','register'].includes(action))){
+        try{log.run(Date.now(),actor,action,statusCode,target);}catch{console.warn('操作日志暂不可写');}
+      }
+      if(res.statusCode!==401&&res.statusCode!==403&&['catalog-delete','withdraw-score','judge-score','cloud-remove','upload','publish','unpublish','stem','stem-delete','remove'].includes(path.slice(5))){
         try{media.collect();}catch{console.warn('媒体清理暂缓');}
       }
     }
+  };
+  handler.roomsEnabled=()=>!!roomPolicy.enabled;
+  handler.redeem=pass=>{
+    const issued=roomPasses.get(pass);
+    roomPasses.delete(pass);
+    const now=Date.now();
+    if(!issued||issued.until<=now)return null;
+    const user=one('SELECT p.id,p.name FROM sessions s JOIN public_users p ON p.id=s.uid WHERE s.token=? AND s.until>?',issued.token,now);
+    return user&&!mod.banned(user.id)?user.name:null;
   };
   handler.close=()=>db.close();
   return handler;

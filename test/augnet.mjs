@@ -16,7 +16,7 @@ const model=localKeyNetwork(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset
 assert.throws(()=>localKeyNetwork(new ArrayBuffer(8)));
 
 for (const [song,tonality] of Object.entries({coast:'A 小调',sunset:'A 小调',pine:'C 大调',tide:'E 小调'})) {
-  const score=a.importer.ScoreLoader.loadScoreFromBytes(read('scores/'+song+'.gp'));
+  const score=a.importer.ScoreLoader.loadScoreFromBytes(read('../seed/'+song+'.gp'));
   const analysis=prepareKeys(score,chordMap(score));
   const f=keyFeatures(score,analysis.sections);
   if (song==='coast') {

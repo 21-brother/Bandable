@@ -1,3 +1,4 @@
+import {playableTakes,startAt} from './take-utils.js';
 import {hubRequest,drawRecordings} from './hub.js';
 // Capture only the local score bus and the consenting performers' inputs.
 // A recording stays on this device unless its player chooses to retain a stem.
@@ -29,13 +30,13 @@ export function createRecorder(app,audio,request,current) {
   let api,take,timer,unsub=[],url,finished,signature,started,shared=[],nextRead=0,loading=false;
   async function refreshStems(){
     const ref=app.teamRef(),owner=api;
-    if(!ref || loading || !owner)return;
-    loading=true;
+    if(!ref || loading===owner || !owner)return;
+    loading=owner;
     try{
       const rows=await hubRequest('stems',ref);
       if(owner===api)shared=rows.map(c=>({...c,ref}));
     } catch {if(owner===api)shared=[];}
-    finally {loading=false;}
+    finally {if(loading===owner)loading=false;}
   }
   status.onclick=()=>el('room-details').click();
   function clearPreview(){
@@ -43,7 +44,11 @@ export function createRecorder(app,audio,request,current) {
     if(url) URL.revokeObjectURL(url);
     url=null;
   }
-  box.onclose=clearPreview;
+  box.onclose=()=>{
+    if(box.open)return;
+    clearPreview();
+    for(const id of ['record-save','record-solo','record-keep'])el(id).onclick=null;
+  };
   function present(t,mix,solo) {
     clearPreview();
     const personal=!!(t.hadInput && solo?.size);
@@ -63,6 +68,11 @@ export function createRecorder(app,audio,request,current) {
     el('record-keep').textContent='记录我的轨道';
     el('record-keep').disabled=!personal || current()!==t.s || !t.linear;
     if(personal && !t.linear) el('record-help').textContent='本次改变了调性或速度，请下载保存。重录时请保持速度和调性不变。';
+    if(personal&&solo.size>16*1024*1024){
+      el('record-keep').disabled=true;el('persist-row').hidden=true;
+      el('record-help').textContent='单轨超过 16 MB，无法上传分享。仍可下载合奏与个人原声。';
+    }
+    const previewUrl=preview.src;
     el('record-keep').onclick=async()=>{
       const b=el('record-keep');
       b.disabled=true;
@@ -72,11 +82,13 @@ export function createRecorder(app,audio,request,current) {
         if(t.ref && el('record-persist').checked){
           await hubRequest('stem',solo,{...t.ref,track:t.track,at:t.at,speed:t.speed,shift:t.shift});
           await refreshStems();
+          if(!box.open||preview.src!==previewUrl)return;
           el('record-help').textContent='已保存到乐队空间。成员用这份乐队谱合练时会自动载入。';
         } else await request('retain',t.s,solo,{jam:t.id,at:t.at});
+        if(!box.open||preview.src!==previewUrl)return;
         el('record-persist').disabled=true;
         b.textContent='已记录 ✓';
-      } catch(e){el('record-help').textContent=e.message;b.disabled=false;}
+      } catch(e){if(box.open&&preview.src===previewUrl){el('record-help').textContent=e.message;b.disabled=false;}}
     };
     if(!box.open) box.showModal();
   }
@@ -84,8 +96,11 @@ export function createRecorder(app,audio,request,current) {
     const t=take;
     if(!t)return;
     take=null;finished=t.id;status.hidden=true;
-    clearTimeout(t.max);
     for(const cleanup of t.links.values()) cleanup();
+    for(const c of clips.values())if(c.dest===t.mix.dest){
+      try{c.gain.disconnect(c.dest);}catch{}
+      c.dest=null;
+    }
     for(const w of [t.mix,t.solo]) if(w && w.recorder.state!=='inactive') w.recorder.stop();
     Promise.all([t.mix.result,t.solo?.result]).then(([mix,solo])=>present(t,mix,solo));
   }
@@ -156,7 +171,6 @@ export function createRecorder(app,audio,request,current) {
           title:s.song.title,name:el('jam-track').selectedOptions[0]?.textContent||'我的轨道',
           ref:app.teamRef(),links:new Map(),mix:writer(ctx,true),seconds:0,last:performance.now()};
         if(!listener)t.solo=writer(ctx);
-        t.max=setTimeout(finish,15*60*1000);
         status.hidden=false;
       } catch {
         finish();finished=started;app.message('当前设备无法录音，请使用支持 MediaRecorder 的浏览器。');
@@ -184,10 +198,9 @@ export function createRecorder(app,audio,request,current) {
         source.buffer=c.buffer;
         const gain=c.gain=ctx.createGain();
         source.connect(gain);gain.connect(ctx.destination);
-        c.origin=ctx.currentTime-offset;
         band.replaying??=new Set();band.replaying.add(c.track);
         app.applyMix([c.track]);app.syncMix();
-        source.start(0,Math.max(0,offset));
+        c.origin=startAt(source,ctx,offset);
       }
       if(take && c.dest!==take.mix.dest){c.gain.connect(take.mix.dest);c.dest=take.mix.dest;}
       const mute=band.mix[c.track]==='mute' || (band.mix.includes('solo')&&band.mix[c.track]!=='solo');
@@ -199,19 +212,20 @@ export function createRecorder(app,audio,request,current) {
   function tick(){
     if(!api || api!==app.api)return;
     const s=current();
+    if(clips.size && s)playback(s);
     if(take) {
       try{capture(take);}catch{finish();app.message('录制中断，已保留当前片段。');}
     }
-    if(clips.size && s)playback(s);
   }
   function showClips(s,items){
-    const key=JSON.stringify(items);
+    const allowed=!!(s.jam?.joined&&s.jam.replay);
+    const key=JSON.stringify([allowed,items]);
     if(signature===key)return;
     signature=key;
-    drawRecordings(items,async c=>{
+    drawRecordings(items.map(c=>({...c,locked:!c.ref&&!c.mine&&!allowed})),async c=>{
       if(c.ref){await hubRequest('stem-delete',{...c.ref,clip:c.id});await refreshStems();}
       else await request('discard',s,{track:c.track,id:c.id});
-    });
+    },c=>app.openTake(c,()=>c.ref?hubRequest('stem-audio',{...c.ref,clip:c.id}):request('clip',s,{track:c.track,id:c.id})));
   }
   function update(s,packet){
     if(!api || app.api!==api)return;
@@ -223,30 +237,38 @@ export function createRecorder(app,audio,request,current) {
     }
     if(!playing(s)) started=null;
     if(Date.now()>nextRead){nextRead=Date.now()+5000;refreshStems();}
-    const items=[...s.clips,...shared.filter(c=>!s.clips.some(x=>x.track===c.track))];
+    const tracks=api.score.tracks;
+    const items=[...s.clips,...shared].filter(c=>tracks[c.track]);
     s.hasTakes=items.length>0;
     showClips(s,items);
-    const wanted=s.jam?.joined && s.jam.replay?items:[];
+    const wanted=s.jam?.joined&&s.jam.replay?
+      playableTakes(s.clips,shared,Number(el('speed').value),app.band.shift).filter(c=>tracks[c.track]):[];
     for(const [id,c] of clips) if(!wanted.some(x=>x.id===id)){stopSource(c);clips.delete(id);}
     if(!clips.size)audio.replaceInputs(new Set());
-    for(const meta of wanted) if(!clips.has(meta.id)){
-      const c={...meta};
+    for(const meta of wanted){
+      const previous=clips.get(meta.id);
+      if(previous&&(!previous.retry||previous.retry>Date.now()))continue;
+      const c={...meta,attempt:(previous?.attempt||0)+1};
       clips.set(c.id,c);
       const ctx=api.player.output.context;
       const file=c.ref?hubRequest('stem-audio',{...c.ref,clip:c.id}):request('clip',s,{id:c.id,track:c.track});
       file.then(blob=>blob.arrayBuffer()).then(bytes=>ctx.decodeAudioData(bytes))
-        .then(buf=>{if(clips.get(c.id)===c)c.buffer=buf;}).catch(()=>app.message('录音加载失败，保留原混音。'));
+        .then(buf=>{if(clips.get(c.id)===c)c.buffer=buf;}).catch(()=>{
+          if(clips.get(c.id)!==c)return;
+          if(c.attempt<3)c.retry=Date.now()+2000*c.attempt;
+          else app.message('录音加载失败，保留原混音。');
+        });
     }
     if(playing(s) && packet.state?.playing && !packet.start && started!==s.jam.id && api.playerState===1)begin(s);
   }
   function reset(){
     finish();
     status.hidden=true;
-    for(const row of el('parts').querySelectorAll('.recorded'))row.remove();
+    for(const row of el('parts').querySelectorAll('.recorded:not(.local)'))row.remove();
     for(const c of clips.values())stopSource(c);
     clips.clear();audio.replaceInputs(new Set());
     for(const off of unsub)off();
-    shared=[];nextRead=0;
+    shared=[];nextRead=0;loading=false;
     clearInterval(timer);api=signature=finished=started=null;unsub=[];
   }
   function bind(instance,onNaturalEnd) {

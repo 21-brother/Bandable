@@ -16,6 +16,10 @@
   <link rel="stylesheet" href="/hub.css">
   <link rel="stylesheet" href="/workspace.css">
   <link rel="stylesheet" href="/social.css">
+  <link rel="stylesheet" href="/practice.css">
+  <link rel="stylesheet" href="/catalog.css">
+  <link rel="stylesheet" href="/works.css">
+  <link rel="stylesheet" href="/discover.css">
   <script defer src="/icons/dist/umd/lucide.min.js"></script>
   <script defer src="/alpha/dist/alphaTab.min.js"></script>
   <script type="module" src="/app.js"></script>
@@ -23,19 +27,31 @@
 <body>
 <header><div class="wrap top">
   <a class="brand" href="/" aria-label="乐队有谱首页"><span class="logo"><b></b><b></b><b></b><b></b><b></b></span>乐队有谱</a>
-  <nav aria-label="曲库"><button id="online" aria-pressed="true"><i data-lucide="compass"></i>在线谱库</button><button id="mine" aria-pressed="false"><i data-lucide="library"></i>我的曲谱</button><button id="playlists" aria-pressed="false"><i data-lucide="list-music"></i>我的歌单</button><button id="space-open" aria-pressed="false"><i data-lucide="audio-lines"></i>乐队空间</button><button id="community-open" aria-pressed="false"><i data-lucide="radio"></i>组队社区</button></nav>
+  <nav aria-label="曲库"><button id="online" aria-pressed="true"><i data-lucide="compass"></i>在线谱库</button><button id="mine" aria-pressed="false"><i data-lucide="library"></i>我的曲库</button><button id="space-open" aria-pressed="false"><i data-lucide="audio-lines"></i>乐队空间</button><button id="community-open" aria-pressed="false"><i data-lucide="radio"></i>组队社区</button></nav>
   <div class="reading"><button id="back" title="返回曲库" aria-label="返回曲库"><i data-lucide="chevron-left"></i>返回</button>
   <div class="song-info"><h2 id="title"></h2><div id="song-meta"></div></div><div class="reading-files">
-    <button id="export-band" aria-label="导出组合" title="将各声部当前难度导出为 Guitar Pro，包含已静音的声部" hidden><i data-lucide="file-music"></i>导出组合</button>
-    <button id="save" title="下载原谱" aria-label="下载原谱"><i data-lucide="download"></i>下载原谱</button>
+    <button id="save" title="下载曲谱" aria-label="下载曲谱" aria-haspopup="dialog"><i data-lucide="download"></i>下载</button>
   </div></div>
   <div class="global-tools">
-  <button id="account" aria-pressed="false" title="账号" aria-label="账号"><b hidden aria-hidden="true"></b><i data-lucide="circle-user-round"></i><span>登录</span></button>
+  <button id="admin-shortcut" hidden title="管理后台" aria-label="管理后台"><i data-lucide="shield-check"></i><span>管理后台</span></button>
+  <button id="bell" hidden title="消息中心" aria-label="消息中心" aria-haspopup="dialog"><i data-lucide="bell"></i><b hidden></b></button>
+  <button id="account" aria-controls="account-menu" title="账号" aria-label="账号"><b hidden aria-hidden="true"></b><i data-lucide="circle-user-round"></i><span>登录</span></button>
   <button id="rooms" title="排练室" aria-label="排练室"><i data-lucide="users"></i><span>排练室</span></button>
+  <button id="feedback" aria-label="提交反馈" title="提交反馈"><i data-lucide="message-circle-question"></i></button>
   <button id="settings" aria-label="设置" title="设置"><i data-lucide="settings"></i><span>设置</span></button>
   <button class="primary" id="open" title="打开本地谱" aria-label="打开本地谱"><i data-lucide="folder-open"></i>打开本地谱</button></div>
   <input type="file" id="pick" accept=".gp,.gp3,.gp4,.gp5,.gpx,.mxl,.musicxml,.xml,.pdf" hidden>
 </div></header>
+<div id="account-menu" role="group" aria-label="账户菜单" hidden>
+  <div class="account-summary"><b aria-hidden="true"></b><div><strong></strong><small></small></div></div>
+  <button id="menu-profile"><i data-lucide="user-round"></i>个人主页</button>
+  <button data-action="bell" hidden><i data-lucide="bell"></i>消息中心</button>
+  <button data-action="mine"><i data-lucide="library"></i>我的曲库</button>
+  <button data-action="my-submissions"><i data-lucide="file-music"></i>我的投稿</button>
+  <button data-action="my-feedback"><i data-lucide="messages-square"></i>我的反馈与举报</button>
+  <button data-action="password-change"><i data-lucide="key-round"></i>修改密码</button>
+  <button data-action="logout"><i data-lucide="log-out"></i>退出登录</button>
+</div>
 <main class="wrap" id="library">
   <div id="connection-notice" role="status" hidden><span></span><button type="button">重新连接</button><a class="switch-entry"></a></div>
   <button id="room-banner" hidden><i data-lucide="users"></i><strong></strong><span></span><i data-lucide="chevron-right"></i></button>
@@ -64,11 +80,11 @@
       <div class="profile-record" aria-hidden="true"></div>
       <div class="identity">
         <span class="portrait" id="profile-avatar" aria-hidden="true"></span>
-        <div><div class="overline">个人主页</div><h1 id="profile-name"></h1><div id="profile-part"></div></div>
+        <div><div class="overline">个人主页<span id="account-role" hidden></span></div><h1 id="profile-name"></h1><div id="profile-part"></div></div>
       </div>
       <div class="totals">
-        <button id="profile-scores"><b></b>本机曲谱</button>
-        <button id="profile-local"><b></b>本机歌单</button>
+        <button id="profile-scores"><b></b>收藏的曲谱</button>
+        <button id="profile-local"><b></b>我创建的歌单</button>
         <button id="profile-shared"><b></b>公开歌单</button>
         <button id="profile-teams"><b></b>我的乐队</button>
       </div>
@@ -76,8 +92,8 @@
     <div class="workspace-grid">
       <div class="rail">
       <section class="panel">
-        <div class="panel-heading"><h2>我的歌单</h2><button class="primary" id="profile-create"><i data-lucide="plus"></i>新建歌单</button></div>
-        <div class="switches" role="group" aria-label="歌单范围"><button id="local-tab">本机歌单</button><button id="public-tab">已公开</button></div>
+        <div class="panel-heading"><h2>我创建的歌单</h2><button class="primary" id="profile-create"><i data-lucide="plus"></i>新建歌单</button></div>
+        <div class="switches" role="group" aria-label="歌单范围"><button id="local-tab">全部</button><button id="public-tab">已公开</button></div>
         <div id="profile-lists"></div>
       </section>
       <section class="panel" id="inbox" hidden>
@@ -92,9 +108,11 @@
       <div class="rail">
         <section class="panel" id="profile-details" hidden>
           <div class="panel-heading"><h2>乐手资料</h2><button id="edit-profile"><i data-lucide="pencil"></i>编辑资料</button></div>
+          <div id="private-login"><span>用户名 · 仅自己可见</span><strong></strong></div>
+          <p id="nick-tip" hidden>你正在使用默认昵称。点「编辑资料」设置公开昵称，可与他人重名。</p>
           <p id="profile-bio"></p>
-          <div class="quota"><span>上传原谱</span><span id="usage"></span></div>
-          <progress id="capacity" max="134217728" value="0"></progress>
+          <div class="quota"><span>个人云空间</span><span id="usage"></span></div>
+          <progress id="capacity" max="1" value="0"></progress>
         </section>
         <section class="panel">
           <div class="panel-heading"><h2>我的乐队</h2><button id="profile-space">乐队空间<i data-lucide="arrow-up-right"></i></button></div>
@@ -102,7 +120,11 @@
           <button class="wide" id="profile-join"><i data-lucide="plus"></i>创建或加入乐队</button>
         </section>
         <section class="panel utility" aria-label="账号操作">
+          <button id="admin-open" hidden><i data-lucide="shield-check"></i><span>进入管理后台</span><i data-lucide="chevron-right"></i></button>
           <button id="password-change" hidden><i data-lucide="key-round"></i>修改密码<i data-lucide="chevron-right"></i></button>
+          <button id="copy-id">复制账号 ID<i data-lucide="copy"></i></button>
+          <button id="my-submissions">我的投稿<i data-lucide="file-music"></i></button>
+          <button id="my-feedback">我的反馈与举报<i data-lucide="messages-square"></i></button>
           <button id="profile-settings"><i data-lucide="settings"></i>偏好设置<i data-lucide="chevron-right"></i></button>
           <button id="logout"><i data-lucide="log-out"></i>退出登录</button>
         </section>
@@ -110,6 +132,10 @@
     </div>
   </section>
   <section id="space-box" class="workspace" aria-labelledby="space-title" hidden>
+    <div class="band-switch" hidden>
+      <strong id="switch-label"><i data-lucide="repeat-2"></i>切换乐队</strong>
+      <div id="band-select" role="group" aria-labelledby="switch-label"></div>
+    </div>
     <div class="studio-cover">
       <div class="soundprint" aria-hidden="true"></div>
       <div class="overline"><i data-lucide="audio-lines"></i>乐队空间<span id="band-role"></span></div>
@@ -118,12 +144,11 @@
       <div class="cover-actions">
         <button id="band-rehearse"><i data-lucide="headphones"></i>排练选谱</button>
         <button id="space-login"><i data-lucide="circle-user-round"></i>登录或注册</button>
-        <select id="band-select" aria-label="切换乐队"></select>
         <button id="band-settings" hidden><i data-lucide="settings"></i>乐队设置</button>
         <button id="band-manage"><i data-lucide="plus"></i>创建或加入乐队</button>
       </div>
     </div>
-    <div class="panel" id="band-news" hidden><i data-lucide="megaphone"></i><div><b>队内公告</b><p></p></div></div>
+    <div class="panel" id="band-news" hidden><i data-lucide="megaphone"></i><div><b>乐队公告</b><p></p></div><button id="edit-notice" hidden>编辑公告</button></div>
     <div class="workspace-grid" id="space-content">
       <section class="panel">
         <div class="panel-heading"><h2>乐队曲谱 <small id="band-count"></small></h2><button id="band-add" class="primary"><i data-lucide="plus"></i>添加曲谱</button></div>
@@ -133,6 +158,12 @@
         <div id="band-items"></div>
       </section>
       <div class="rail">
+      <section class="panel">
+        <div class="panel-heading"><h2>队内聊天</h2><small>仅保留最近 30 条</small></div>
+        <div id="messages" role="log" aria-label="乐队消息"></div>
+        <form id="chat-form"><input aria-label="队内消息" placeholder="和队友说点什么…" maxlength="300" required><button class="primary">发送</button></form>
+        <small id="chat-error" role="status"></small>
+      </section>
       <section class="panel">
         <div class="panel-heading"><h2>乐队成员 <small id="people-count"></small></h2></div>
         <div id="people"></div>
@@ -151,29 +182,59 @@
       </div>
     </div>
     <div id="space-intro">
-      <div class="panel"><i data-lucide="library"></i><h2>共享曲库</h2><p>把在线谱和本机曲谱加入乐队，成员随时可以看谱、下载。</p></div>
+      <div class="panel"><i data-lucide="library"></i><h2>共享曲库</h2><p>把在线谱和个人云谱加入乐队，成员随时可以看谱、下载。</p></div>
       <div class="panel"><i data-lucide="message-square"></i><h2>谱面标注</h2><p>在小节上写下段落提示和编排想法，让队友打开谱子就能看到。</p></div>
       <div class="panel"><i data-lucide="headphones"></i><h2>一起排练</h2><p>从乐队曲库选曲，邀请队友进房。每个人都可以保存自己的练习设置。</p></div>
     </div>
   </section>
 
   <div id="library-content">
-  <section id="feature">
-    <div class="art" aria-hidden="true"></div>
-    <div class="copy">
-      <div class="feature-tag"><i data-lucide="audio-lines"></i> 乐队精选</div>
-      <h1>海岸公路</h1><p>主音吉他 / 和弦吉他 / 贝斯 / 鼓 <span></span><i data-lucide="timer"></i>102 BPM</p>
-      <div class="actions"><button id="practice"><i data-lucide="play"></i>打开曲谱</button><button id="get" aria-label="下载海岸公路" title="下载海岸公路"><i data-lucide="download"></i>下载原谱</button></div>
-    </div>
+  <div id="discover-nav" hidden role="group" aria-label="在线谱库栏目">
+    <button id="browse-scores" aria-pressed="true"><i data-lucide="music-2"></i>曲谱</button>
+    <button id="browse-lists" aria-pressed="false"><i data-lucide="list-music"></i>歌单</button>
+  </div>
+  <section id="feature" hidden aria-labelledby="picks-title">
+    <h2 id="picks-title"><i data-lucide="sparkles"></i>谱库精选</h2>
+    <div id="pick-grid"></div>
   </section>
-  <section id="hot" hidden><div class="lineup"><h2>热门歌单</h2><button id="hot-more">查看全部<i data-lucide="chevron-right"></i></button></div><div id="hot-list"></div></section>
-  <section class="catalog">
+    <section id="personal-panel" hidden>
+      <div id="personal-tabs" role="group" aria-label="个人曲库分类"></div>
+      <div class="chart-switch" id="saved-tabs" hidden role="group" aria-label="收藏内容">
+        <button id="saved-scores" aria-pressed="true">收藏的曲谱</button>
+        <button id="saved-lists" aria-pressed="false">收藏的歌单</button>
+      </div>
+      <div class="space-info" id="cloud-storage" hidden>
+        <div><span class="space-emblem"><i data-lucide="cloud"></i></span><div><strong>个人云空间</strong><small id="space-hint"></small></div></div>
+        <div class="space-meter"><span id="space-used"></span><progress max="1" value="0" id="space-fill"></progress></div>
+        <button id="upload-cloud" class="primary"><i data-lucide="cloud-upload"></i>上传曲谱</button>
+      </div>
+      <div class="personal-help"><span id="personal-tip"></span><button id="restore-lists" hidden>导入旧版歌单</button><button id="clear-recent" hidden>移除全部记录</button></div>
+      <input type="file" id="cloud-pick" hidden multiple accept=".gp,.gp3,.gp4,.gp5,.gpx,.mxl,.musicxml,.xml,.pdf">
+      <div id="upload-status" role="status" hidden></div>
+    </section>
+  <section id="hot" hidden>
+    <div class="playlist-controls"><h2 id="list-title">热门歌单</h2>
+      <label class="search"><i data-lucide="search"></i><input id="list-query" type="search" maxlength="80" placeholder="搜索歌单名或创建者" aria-label="搜索歌单名或创建者"></label>
+    </div>
+    <div id="playlist-grid" aria-live="polite"></div><div id="playlist-pages"></div>
+  </section>
+  <section class="catalog" id="score-column">
+    <div id="charts" class="chart-switch" role="group" aria-label="曲谱榜单" hidden>
+      <button data-chart="favorites" aria-pressed="true"><i data-lucide="heart"></i>收藏榜</button>
+      <button data-chart="clicks" aria-pressed="false"><i data-lucide="trending-up"></i>点击榜</button>
+      <button data-chart="latest" aria-pressed="false"><i data-lucide="clock-3"></i>最新曲谱</button>
+    </div>
     <div class="bar"><div class="catalog-title"><h2 id="heading">探索曲谱</h2><span id="item-count" aria-live="polite"></span></div>
       <div class="filters" id="filters" role="group" aria-label="曲谱分类"></div>
+      <select id="review-filter" hidden aria-label="个人云谱范围">
+        <option value="all">全部曲谱与精校</option><option value="upload">我上传的曲谱</option>
+        <option value="reviewed">有精校的曲谱</option><option value="only">仅精校数据</option>
+      </select>
+      <select id="favorite-scope" aria-label="筛选收藏范围" hidden><option value="all">全部收藏的曲谱</option><option value="default">仅默认收藏夹</option></select>
       <button id="create-list" hidden><i data-lucide="list-plus"></i>新建歌单</button>
-      <button id="link" title="打开在线乐谱直链"><i data-lucide="link"></i>从链接打开</button>
-      <label class="search"><i data-lucide="search"></i><input id="query" type="search" placeholder="搜索曲名、作者、标签" aria-label="搜索曲名、作者、标签"></label>
+      <label class="search"><i data-lucide="search"></i><input id="query" maxlength="80" type="search" placeholder="曲名、作者、拼音或标签" aria-label="搜索曲名、艺人、作品或标签"></label>
     </div>
+    <div id="discovery"><button id="works-mode" aria-pressed="true" title="切换按歌曲或按曲谱展示">按歌曲</button><button id="manage-scores" hidden><i data-lucide="settings"></i>曲谱管理</button><div id="catalog-tags" aria-label="热门曲谱标签"></div></div>
     <div id="shelves" hidden></div>
     <div id="filter-bar">
 
@@ -182,10 +243,9 @@
         <button id="rename-list" aria-label="重命名歌单" title="重命名歌单"><i data-lucide="pencil"></i></button>
         <button id="delete-list" aria-label="删除歌单" title="删除歌单"><i data-lucide="trash-2"></i></button>
       </div>
-      <select id="tag-filter" aria-label="按歌曲标签筛选" hidden></select>
     </div>
-    <div class="row legend"><span>曲名 / 作者</span><span>乐器</span><span>格式</span><span>来源</span><span>操作</span></div>
-    <div id="list"></div>
+    <div class="row legend"><span>曲名 / 作者</span><span>乐器</span><span>格式</span><span id="row-type">轨道</span><span>操作</span></div>
+    <div id="list"></div><div id="catalog-page" hidden></div>
     <div id="empty-state" hidden>
       <span class="empty-icon"><i data-lucide="music-2"></i></span>
       <h3 id="empty-title"></h3><p id="empty"></p>
@@ -196,11 +256,13 @@
   </div>
 </main>
 <main class="wrap" id="reader" hidden>
+  <button id="reader-back" hidden aria-label="返回曲库" title="返回曲库"><i data-lucide="arrow-left"></i>返回</button>
+  <div id="cue-display" hidden aria-label="预备拍"></div>
   <section id="band" aria-label="轨道控制">
     <div class="band-head">
       <strong id="band-title"></strong>
 
-      <button id="reset-parts" title="恢复默认难度及混音" aria-label="恢复默认"><i data-lucide="rotate-ccw"></i><span>恢复默认</span></button>
+      <button id="reset-parts" title="恢复原谱音色、默认难度及混音" aria-label="恢复默认"><i data-lucide="rotate-ccw"></i><span>恢复默认</span></button>
       <button id="all-parts" aria-pressed="false"><i data-lucide="list-music"></i>总谱</button>
     </div>
     <div id="source-rank"></div>
@@ -215,6 +277,7 @@
   </section>
   <div class="desk">
   <div class="controls" id="controls">
+    <div id="review-banner" role="status" hidden><i data-lucide="book-check"></i><span></span><button id="review-inspect">查看精校</button></div>
     <div id="session-bar" hidden>
       <button id="room-details" title="查看成员和邀请链接"><i data-lucide="users"></i><b></b><i data-lucide="chevron-down"></i></button>
       <button title="查看收听与麦克风" id="record-status" hidden>录制中</button>
@@ -234,6 +297,7 @@
     <div class="transport">
       <button id="stop" aria-label="回到开头" title="回到开头"><i data-lucide="skip-back"></i></button>
       <button id="play" disabled class="primary"><i data-lucide="play"></i><i data-lucide="pause"></i><span id="play-label">播放</span></button>
+      <button id="punch" disabled title="录制当前轨道 · 按小节预备" aria-label="录制当前轨道" aria-pressed="false"><i></i><span>录制</span></button>
       <div class="timeline"><div><span id="elapsed">0:00</span><span id="duration">0:00</span></div><input type="range" min="0" max="1" value="0" id="seek" aria-label="播放进度" disabled></div>
       <select aria-label="播放速度" id="speed"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select>
       <button id="practice-tools" aria-controls="practice-options" aria-expanded="false"><span>变调 / 循环</span><i data-lucide="chevron-down"></i></button>
@@ -247,6 +311,7 @@
     <div class="tools">
       <label class="tempo" title="节拍器"><input type="checkbox" id="click"><i data-lucide="timer"></i>节拍器</label>
       <button id="annotation-tools" title="标注" aria-controls="annotation-options" aria-expanded="false"><i data-lucide="palette"></i>标注<i data-lucide="chevron-down"></i></button>
+      <button id="visual-toggle" aria-expanded="false" title="指板 / 钢琴窗" aria-label="指板 / 钢琴窗"><i data-lucide="piano"></i></button>
       <button id="reader-settings" title="六线谱与调性设置" aria-label="六线谱与调性设置"><i data-lucide="settings-2"></i></button>
     </div>
     <button id="focus" title="专注看谱" aria-label="专注看谱" aria-pressed="false"><i data-lucide="maximize-2"></i><i data-lucide="minimize-2"></i></button>
@@ -266,7 +331,7 @@
         <input id="loop-to" type="number" min="1" value="1" aria-label="循环结束小节">
         <span>小节</span>
       </div>
-      <label title="播放前先打一个小节的拍子"><input id="count-in" type="checkbox">预备拍</label>
+      <label title="按起奏位置的拍号、速度和播放倍率预备一小节，最后一拍后进入"><input id="count-in" type="checkbox">预备拍</label>
     </div>
     <span id="shift-note" role="status" hidden></span>
     <div id="annotation-options" hidden>
@@ -299,12 +364,18 @@
         <span id="section-source"></span>
         <span id="section-position"></span>
         <span id="selection-summary"></span>
-        <button id="whole-song" aria-pressed="true" title="选中整首歌并回到开头">整首歌</button>
-        <button id="repeat-section" aria-pressed="false"><i data-lucide="repeat"></i><span>循环</span></button>
-        <button id="edit-sections" title="编辑段落" aria-label="编辑段落"><i data-lucide="pencil-line"></i><span>编辑</span></button>
+        <button id="whole-song" aria-pressed="true" title="选中整首歌，保留当前位置和循环开关">整首歌</button>
+        <button id="loop-selection" hidden>循环选段</button>
+        <button id="repeat-section" aria-pressed="false"><i data-lucide="repeat"></i><span>循环整首</span></button>
         <button id="review-open" title="校对和弦、调性和段落"><i data-lucide="book-check"></i><span>精校</span></button>
       </div>
-      <div id="section-strip" role="group" aria-label="点击循环单段，拖动或按住 Shift 点击以选择连续段落"></div>
+      <div id="section-strip" role="group" aria-label="点击跳转，拖动或按住 Shift 点击选择连续段落，点击循环选段后生效"></div>
+    </section>
+    <section id="visual" hidden>
+      <div class="vis-bar"><button id="v-strings">指板</button><button id="v-piano">钢琴窗</button>
+        <button id="v-setup">调弦 / 变调夹</button><span id="v-info"></span><strong id="v-notes"></strong>
+        <button id="v-close" aria-label="关闭可视化">×</button></div>
+      <div id="v-scroll"><div id="v-stage"></div></div>
     </section>
     <span id="notation-note" role="status" hidden></span>
   </div>
@@ -312,14 +383,11 @@
   </div>
 </main>
 <dialog id="organize" class="jam-panel collection-panel" aria-labelledby="organize-title">
-  <div class="pref-head"><h2 id="organize-title">歌单与标签</h2><button id="organize-close" aria-label="关闭"><i data-lucide="x"></i></button></div>
+  <div class="pref-head"><h2 id="organize-title">管理收藏</h2><button id="organize-close" aria-label="关闭"><i data-lucide="x"></i></button></div>
   <strong id="organize-song"></strong>
-  <div class="lineup"><b>添加到歌单 · 可多选</b><button id="organize-create"><i data-lucide="plus"></i>新建歌单</button></div>
+  <div class="lineup"><b>保存位置 · 可多选</b><button id="organize-create"><i data-lucide="plus"></i>新建歌单</button></div>
   <div id="list-options"></div>
-  <label for="tags-input">歌曲标签</label>
-  <input id="tags-input" placeholder="用逗号分隔，如 日摇，指弹，待练" maxlength="400">
-  <div id="suggestions"></div>
-  <small>歌单和标签保存在当前浏览器。加入歌单不会重复下载曲谱。</small>
+  <small>选中任一位置即可在「我的收藏」找到曲谱。取消全部勾选即可移出收藏。</small>
   <div class="room-actions"><button id="organize-cancel">取消</button><button id="organize-save" class="primary">保存</button></div>
 </dialog>
 <dialog id="list-box" class="jam-panel collection-panel" aria-labelledby="list-heading">
@@ -354,6 +422,10 @@
         <div class="song-line" id="room-sets" hidden>
           <select id="room-set" aria-label="按歌单选谱"></select>
           <button id="next-song" title="选中歌单下一首，确认后切换">选下一首<i data-lucide="skip-forward"></i></button>
+        </div>
+        <div class="song-line" id="room-search">
+          <input id="room-query" type="search" maxlength="80" placeholder="搜索曲名、作者、拼音" aria-label="搜索排练曲谱">
+          <button id="room-prev" aria-label="上一页">‹</button><span id="room-page"></span><button id="room-more" aria-label="下一页">›</button>
         </div>
         <div class="song-line"><select id="room-song" aria-label="选择合练曲谱"></select>
           <button id="room-share" class="primary">共享曲谱</button></div>
@@ -415,6 +487,8 @@
   <div class="lineup"><strong id="picker-count"></strong><button id="picker-all">全选</button></div>
   <div id="picker-members"></div>
   <label class="record-toggle"><input type="checkbox" id="record-enable">录制本次合练</label>
+  <label class="record-toggle" id="local-to-room" hidden><input type="checkbox" id="share-matching">共享我的本机录音，用于本房间合练</label>
+  <p id="matching-hint" hidden></p>
   <label class="record-toggle" id="replay-row" hidden><input type="checkbox" id="replay-enable" checked>自动使用已记录的轨道</label>
   <p id="record-tip" hidden>参与者可保存合奏。开启麦克风才有个人录音，加入时会接入收听。请戴耳机。</p>
   <p>仅勾选的队友会收到邀请。合练开始后，自动静音所有人演奏的伴奏轨，含你自己的轨道。</p>
@@ -467,19 +541,12 @@
   <p id="check-error" role="alert"></p>
   <div class="room-actions"><button id="check-later">暂不参加</button><button id="check-action" class="primary">加入测试</button></div>
 </dialog>
-<dialog id="section-editor" aria-labelledby="section-heading">
-  <form id="section-form">
-    <div class="pref-head"><h2 id="section-heading">编辑段落</h2><button type="button" id="close-sections" aria-label="关闭"><i data-lucide="x"></i></button></div>
-    <p>按起始小节排列。修改保存在本机，原谱保持不变。</p>
-    <div class="section-row"><strong>起始小节</strong><strong>段落名称</strong></div>
-    <div id="section-rows"></div>
-    <p id="section-error" role="alert"></p>
-    <div class="edit-actions">
-      <button type="button" id="add-section">＋ 添加段落</button>
-      <button type="button" id="restore-sections">恢复默认</button>
-      <button type="submit" class="primary">保存</button>
-    </div>
-  </form>
+<dialog class="hub" id="download-box" aria-labelledby="download-title">
+  <div class="pref-head"><h2 id="download-title">下载曲谱</h2><button data-close aria-label="关闭下载">×</button></div>
+  <p id="download-song"></p>
+  <button id="download-original"><i data-lucide="file-down"></i><span><strong>原始曲谱</strong><small>保留原始格式和内容</small></span></button>
+  <button id="export-band"><i data-lucide="layers"></i><span><strong>当前难度 · Guitar Pro</strong><small id="download-levels"></small></span></button>
+  <p id="download-note">当前难度包含全部轨道和变调，不含混音、录音和精校标注。</p>
 </dialog>
 <dialog id="preferences" aria-labelledby="preferences-title">
   <form id="tab-form">
@@ -492,23 +559,30 @@
       <option value="auto">按低音自动选择</option>
     </select></label>
     <label>最大品位<input id="max-fret" type="number" min="1" max="24" step="1" required></label>
-    <p>可选 1–24 品，自动生成指法时优先低把位。保留原谱指法、贝斯与鼓谱。</p>
+    <p>可选 1–24 品。钢琴上下谱表共用一把吉他的弦位，优先保留上谱表旋律。无法同时按下的音仍会在五线谱中显示并播放。已有的指法和鼓谱保持不变。</p>
+    <button id="setup-current" type="button">当前轨道 · 调弦与变调夹</button>
     <h3><i data-lucide="music"></i>调性分析</h3>
     <label>AI 辅助识别调性与转调<input type="checkbox" id="ai-keys"></label>
     <p>精校谱直接读取已确认的标注。普通谱优先采用原谱标注，缺失时由本机模型辅助判断。关闭后只用乐理规则。</p>
     <div class="url-actions"><button type="button" id="reset-tab">恢复默认</button><button class="primary">保存设置</button></div>
   </form>
 </dialog>
-<dialog id="url-box"><form id="url-form">
-  <h2>打开在线曲谱</h2>
-  <p>粘贴允许跨域读取的 HTTPS 曲谱文件直链。打开后可下载原谱，或在当前页面跟练。</p>
-  <input id="remote-url" type="url" required aria-label="曲谱直链" placeholder="https://example.com/song.gp">
-  <p id="invalid" role="alert"></p>
-  <div class="url-actions"><button type="button" id="cancel">取消</button><button class="primary">打开曲谱</button></div>
-</form></dialog>
 <dialog class="hub" id="review-box" aria-labelledby="review-title">
   <div class="pref-head"><h2 id="review-title">精校曲谱</h2><button id="review-close" aria-label="关闭精校"><i data-lucide="x"></i></button></div>
   <p id="review-info"></p>
+  <div class="chart-switch" id="review-tabs" role="group" aria-label="精校内容">
+    <button id="review-parts-tab" aria-pressed="true">整首段落</button>
+    <button id="review-bars-tab" aria-pressed="false">和弦与调性</button>
+  </div>
+  <section id="review-parts">
+    <div class="section-row"><strong>起始小节</strong><strong>段落名称</strong></div>
+    <div id="section-rows"></div>
+    <div class="edit-actions">
+      <button type="button" id="add-section">＋ 添加段落</button>
+      <button type="button" id="restore-sections">还原本次修改</button>
+    </div>
+  </section>
+  <section id="review-bars" hidden>
   <div class="review-nav">
     <button id="review-prev" aria-label="上一小节"><i data-lucide="chevron-left"></i></button>
     <label>第 <input id="review-bar" type="number" min="1"> 小节</label>
@@ -523,6 +597,7 @@
   <p id="review-beats"></p>
   <div class="review-grid"><span>和弦名称</span><span>起拍</span><span>止拍</span></div>
   <div id="review-chords"></div>
+  </section>
   <p id="review-help">原谱保持不变。精校数据单独保存，换设备可导入 JSON。</p>
   <p id="review-error" role="alert"></p>
   <div class="review-footer">
@@ -530,6 +605,7 @@
     <input hidden type="file" id="review-file" accept=".json">
     <button id="review-import">导入 JSON</button>
     <button id="review-export">导出 JSON</button>
+    <button id="review-cloud" hidden>另存到个人云</button>
     <button class="primary" id="review-save">保存精校</button>
   </div>
 </dialog>
@@ -537,15 +613,233 @@
 <h2>乐队有谱 · RiffRoom</h2>
 <p>乐队曲谱与在线排练平台</p>
 <p>调性分析使用 <a href="https://github.com/napulen/AugmentedNet" target="_blank" rel="noopener">AugmentedNet</a> 的本地调性模型，© 2021 Néstor Nápoles López · <a href="/AugmentedNet-LICENSE.txt" target="_blank">MIT 许可</a>。</p>
-<p>本地谱保存在当前浏览器中。选择在线谱的下载按钮后，浏览器会保存原文件，并在“我的曲谱”中留一份副本。清除网站数据会移除副本。</p>
+<p>上传的私人原谱使用个人云空间。收藏只记录在线曲目的引用，已收藏的曲目下架后仍可打开，移入回收站后暂不可用。下载直接保存文件到设备。最近打开保存在本机，清除网站数据会移除本机记录。</p>
 <p>吉他练习为自制曲谱。钢琴谱取自 <a href="https://github.com/musetrainer/library" target="_blank" rel="noopener">MuseTrainer 公版曲库</a>。</p>
 <p>制谱与回放使用 alphaTab 1.9.0 © Daniel Kuschny · <a href="/alpha/LICENSE" target="_blank">MPL 2.0</a> · <a href="/alpha/dist/alphaTab.js" target="_blank">未压缩代码</a> · <a href="https://github.com/CoderLine/alphaTab/tree/v1.9.0" target="_blank" rel="noopener">源码</a>。<a href="/alpha/dist/soundfont/LICENSE" target="_blank">音色许可</a> · <a href="/alpha/dist/font/Bravura-OFL.txt" target="_blank">字体许可</a> · <a href="/icons/LICENSE" target="_blank">Lucide 图标许可</a></p></dialog>
+<dialog class="hub" id="cloud-confirm" aria-labelledby="cloud-title">
+  <div class="pref-head"><h2 id="cloud-title">上传到个人云谱</h2><button data-close aria-label="关闭">×</button></div>
+  <strong id="cloud-summary"></strong>
+  <ul id="cloud-files"></ul>
+  <p>上传后仅自己可见。重复文件只占一份空间，单份超过 12 MB 会跳过。</p>
+  <div class="room-actions"><button data-close>取消</button><button id="cloud-send" class="primary">确认上传</button></div>
+</dialog>
+<dialog class="hub" id="submission-box" aria-labelledby="submission-title">
+  <div class="pref-head"><h2 id="submission-title">我的投稿</h2><button data-close aria-label="关闭">×</button></div>
+  <nav><button id="submit-new">提交新谱</button><button id="submit-history">投稿记录</button></nav>
+  <form id="submit-form">
+    <strong id="cloud-original" class="wide" hidden></strong>
+    <label class="wide">原始曲谱 · 最大 12 MiB<input type="file" name="file" required accept=".gp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl,.pdf"></label>
+    <label>曲名<input name="title" required maxlength="150"></label>
+    <label>原作艺人<input name="author" required maxlength="100"></label>
+    <label>主要乐器<select name="instrument"><option>乐队合奏</option><option>木吉他</option><option>电吉他</option><option>钢琴</option><option>贝斯</option><option>鼓</option><option>其他</option></select></label>
+    <label>原谱难度<select name="difficulty"><option value="0">未标注</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+    <label>版本名称<input name="version" maxlength="100"></label>
+    <label>本版改编者<input name="arranger" maxlength="100"></label>
+    <label>本版制谱者<input name="transcriber" maxlength="100"></label>
+    <label>来源（仅供审核）<input name="source" maxlength="100" required placeholder="作品出处或链接"></label>
+    <label>授权依据<select name="rights" required><option value="">请选择</option><option value="original">本人原创</option><option value="licensed">已取得授权</option><option value="public-domain">公有领域</option></select></label>
+    <label class="wide">核验说明（仅用于审核）<textarea name="evidence" rows="3" maxlength="600" required placeholder="请说明词曲和编配的权利归属、授权范围或可核验链接。请勿填写密钥或隐私信息。"></textarea></label>
+    <label class="wide consent"><input type="checkbox" name="confirmed" required>我确认有权授权平台公开展示、播放和提供原谱下载。管理员审核通过后上架。</label>
+    <button class="primary wide">提交审核</button>
+  </form>
+  <div id="submission-history"></div>
+</dialog>
+<dialog class="hub" id="news-box" aria-labelledby="news-title">
+  <div class="pref-head"><h2 id="news-title">消息中心</h2><button data-close aria-label="关闭">×</button></div>
+  <div id="news-tools">
+    <button aria-pressed="true" data-filter="all">全部</button><button aria-pressed="false" data-filter="unread">未读</button>
+    <button aria-pressed="false" data-filter="band">乐队</button><button aria-pressed="false" data-filter="team">组队</button>
+    <button id="news-read">全部已读</button>
+  </div>
+  <p id="news-status" role="status"></p><div id="news-rows"></div>
+</dialog>
+<dialog class="hub" id="support-box">
+  <div class="pref-head"><h2 id="support-title">提交反馈</h2><button data-close aria-label="关闭">×</button></div>
+  <form id="feedback-form"><div class="chart-switch" id="feedback-type" role="group" aria-label="反馈类型">
+    <button type="button" data-feedback="score-error">曲谱错误</button><button type="button" data-feedback="violation">举报违规</button><button type="button" data-feedback="other">其他</button>
+    </div><label id="feedback-label" for="feedback-body"></label><textarea id="feedback-body" rows="5" required maxlength="800" placeholder="请描述遇到的问题，勿填写密码等敏感信息"></textarea>
+    <button class="primary">提交</button></form>
+  <div id="my-tickets"></div>
+</dialog>
+<dialog class="hub" id="work-view" aria-labelledby="work-caption">
+  <div class="pref-head"><h2 id="work-caption">歌曲资料</h2><button data-close aria-label="关闭歌曲资料">×</button></div>
+  <div id="work-content"></div>
+</dialog>
+<dialog class="hub" id="work-edit" aria-label="歌曲管理">
+  <div class="pref-head"><h2>歌曲管理</h2><button data-close aria-label="关闭歌曲管理">×</button></div>
+  <div id="work-form"></div>
+</dialog>
+<dialog class="hub" id="picks-box" aria-labelledby="picks-heading">
+  <div class="pref-head"><h2 id="picks-heading">首页精选</h2><button data-close aria-label="关闭精选管理">×</button></div>
+  <p>从已上架曲谱中选择，按顺序展示。下架自动移出，清空后首页隐藏精选。</p>
+  <div class="pick-editor">
+    <section><input type="search" maxlength="80" id="pick-query" placeholder="搜索曲名、艺人或标签" aria-label="搜索已上架曲谱">
+      <div id="pick-results"></div><div id="pick-pages"></div>
+    </section>
+    <section><h3 id="pick-count"></h3><div id="pick-order"></div></section>
+  </div>
+  <div id="pick-note" role="status"></div>
+  <div class="pick-foot"><button data-close>取消</button><button class="primary" id="pick-save" disabled>保存精选</button></div>
+</dialog>
+<dialog class="hub" id="catalog-box" aria-label="管理在线谱库">
+ <div class="pref-head"><h2>曲谱管理</h2><button type="button" id="manage-picks">首页精选</button><button type="button" id="catalog-import">批量导入</button><button class="primary" id="catalog-add" type="button">新增曲谱</button><button data-close aria-label="关闭">×</button></div>
+ <div id="catalog-states" role="group" aria-label="上架状态">
+  <button data-state="" aria-pressed="true">全部 <b></b></button><button data-state="live">已上架 <b></b></button><button data-state="draft">已下架 <b></b></button><button data-state="trash">回收站 <b></b></button><button data-state="missing" title="作者或来源待补充、无标签或难度待评估">待补资料 <b></b></button>
+ </div>
+ <form id="catalog-search">
+  <input name="q" type="search" aria-label="搜索后台曲谱" placeholder="曲名、艺人、拼音或两类标签" maxlength="80">
+  <input name="source" type="search" aria-label="筛选来源" placeholder="按来源查找" maxlength="100">
+  <select name="genre" aria-label="筛选分类"><option value="">全部分类</option></select>
+  <select name="difficulty" aria-label="筛选难度"><option value="">全部难度</option></select>
+  <select name="format" aria-label="筛选格式"><option value="">全部格式</option><option value="gp">Guitar Pro</option><option value="xml">MusicXML</option><option value="pdf">PDF</option></select>
+  <select name="sort" aria-label="曲谱排序"><option value="">默认排序</option><option value="title">按曲名</option><option value="source">按来源</option><option value="easy">从易到难</option><option value="hard">从难到易</option></select>
+  <button>查询</button><button type="button" id="catalog-reset">重置</button>
+ </form>
+ <div id="catalog-tools">
+  <label><input type="checkbox" id="catalog-all">本页全选</label><span id="catalog-total"></span>
+  <button id="catalog-refresh">刷新</button>
+  <div id="catalog-selection" hidden><b id="catalog-count"></b><button id="catalog-work">歌曲归组</button><button id="catalog-batch">批量编辑</button><button id="catalog-live">上架</button><button id="catalog-draft">下架</button><button id="catalog-trash">移入回收站</button><button id="catalog-restore">恢复</button><button id="catalog-delete" hidden disabled>永久删除</button><button id="catalog-clear">取消选择</button></div>
+ </div>
+ <div id="catalog-notice" role="status" hidden></div>
+ <div id="catalog-body">
+  <div class="catalog-line catalog-labels"><span></span><span>曲名 / 作者</span><span>分类 / 难度</span><span>来源 · 仅管理员可见</span><span>曲谱标签</span><span>状态</span><span>操作</span></div>
+  <div id="catalog-items"></div>
+ </div>
+ <div id="catalog-nav"></div>
+</dialog>
+<dialog class="hub" id="batch-box" aria-labelledby="batch-heading">
+ <div class="pref-head"><h2 id="batch-heading">批量编辑</h2><button data-close aria-label="关闭">×</button></div>
+ <details><summary id="batch-summary"></summary><div id="batch-titles"></div></details>
+ <form id="batch-form">
+  <div id="batch-fields">
+   <p>留空保留原值。填写后将统一修改所选曲谱的相应字段。</p>
+   <label>作者 / 艺人<input name="author" maxlength="100"></label>
+   <label>来源 · 仅管理员可见<input name="source" maxlength="100"></label>
+   <label>分类<select name="instrument"><option value="">保留原分类</option></select></label>
+   <label>原谱难度<select name="difficulty"><option value="">保留原难度</option></select></label>
+   <label>追加曲谱标签<input name="tags" maxlength="150" placeholder="多个标签用逗号分隔，自动去重"></label>
+  </div>
+  <label id="batch-confirm" class="shelf-check"><input type="checkbox" name="confirmed"><span></span></label>
+  <p role="alert" hidden></p>
+  <button class="primary">确认修改</button>
+ </form>
+</dialog>
+<dialog class="hub" id="import-box" aria-label="批量导入曲谱">
+ <div class="pref-head"><h2>批量导入曲谱</h2><button data-close aria-label="关闭">×</button></div>
+ <p>选择一份 .riffpack 曲库包，或多选 Guitar Pro、MusicXML、MXL、PDF 原谱。每批最多 100 首，原谱共 12 MiB。</p>
+ <label>选择文件并上传预览<input id="import-files" type="file" multiple accept=".riffpack,.gp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl,.pdf"></label>
+ <p>预览不会入库。默认全部存为草稿，单独选择的原谱需在导入后补充作者、来源和分类。</p>
+ <div id="import-rows"></div>
+ <p id="import-summary" role="status"></p>
+ <label class="shelf-check" hidden><input id="import-tags" type="checkbox"><span id="import-tags-note"></span></label>
+ <label class="shelf-check" hidden><input id="import-publish" type="checkbox"><span id="import-ready"></span></label>
+ <button class="primary" id="import-submit" disabled>确认导入</button>
+</dialog>
+<dialog class="hub" id="entry-box" aria-labelledby="entry-heading">
+ <div class="pref-head"><h2 id="entry-heading">新增曲谱</h2><button data-close aria-label="关闭">×</button></div>
+ <form id="entry-form">
+  <label>原谱文件 · 上限 12 MB<input type="file" name="file" accept=".gp,.gp3,.gp4,.gp5,.gpx,.mxl,.xml,.musicxml,.pdf"></label>
+  <label>曲名<input name="title" required maxlength="150"></label>
+  <label>原作艺人<input name="author" required maxlength="100"></label>
+  <label>版本名称<input name="version" placeholder="如 指弹独奏版" maxlength="100"></label>
+  <label>本版改编者<input name="arranger" maxlength="100" placeholder="未确认可留空"></label>
+  <label>本版制谱者<input name="transcriber" maxlength="100" placeholder="未确认可留空"></label>
+  <label>分类<select name="instrument"><option>乐队合奏</option><option>木吉他</option><option>电吉他</option><option>钢琴</option><option>贝斯</option><option>鼓</option><option>其他</option></select></label>
+  <label>原谱难度<select name="difficulty"><option value="0">待评估</option><option value="1">入门</option><option value="2">基础</option><option value="3">进阶</option><option value="4">高阶</option><option value="5">挑战</option></select></label>
+  <label>来源 · 仅管理员可见<input name="source" required maxlength="100"></label>
+  <label>曲谱标签<input name="tags" maxlength="150" placeholder="指弹，木吉他，日语"></label>
+  <p>曲谱标签公开显示，可用于筛选。别名和作品名请在「歌曲管理」填写关联标签。</p>
+  <label class="shelf-check"><input type="checkbox" name="active">对所有用户上架</label>
+  <p>下架后从首页和搜索中隐藏，已收藏的用户仍可打开。回收站中的原谱无法打开。替换原谱请新建条目，避免已有标注或录音错位。</p>
+  <p role="alert" hidden></p>
+  <button class="primary">保存</button>
+ </form>
+</dialog>
+<dialog class="hub" id="admin-box" aria-label="管理后台">
+  <div class="pref-head admin-header">
+    <h2><i data-lucide="shield-check"></i>管理后台</h2>
+    <button id="preview-member" title="隐藏管理入口，账号权限保持不变"><i data-lucide="eye"></i>普通用户视角</button>
+    <button data-close aria-label="关闭">×</button>
+  </div>
+  <div class="admin-layout">
+    <div role="navigation" class="admin-side" aria-label="管理栏目">
+      <strong>内容运营</strong>
+      <div class="admin-links">
+        <button id="catalog-manage"><i data-lucide="library"></i>管理在线谱库</button>
+        <button id="list-manage" hidden><i data-lucide="list-music"></i>管理公开歌单</button>
+      </div>
+      <strong>审核与记录</strong>
+      <div id="audit-tabs"></div>
+      <div id="platform-tools" hidden>
+        <strong>平台设置</strong>
+        <div class="admin-links">
+          <button id="signup-manage"><i data-lucide="ticket"></i>注册与邀请码</button>
+          <button id="room-policy"><i data-lucide="headphones"></i>排练室<span></span></button>
+          <button id="default-quota"><i data-lucide="cloud"></i>默认云空间</button>
+        </div>
+      </div>
+    </div>
+    <div class="admin-main">
+    <h3 id="audit-title">反馈与举报</h3>
+  <form id="audit-search"><select id="list-filter" aria-label="歌单状态" hidden><option value="">全部歌单</option><option value="pinned">首页置顶</option><option value="pending">待审核</option><option value="approved">已通过</option><option value="hidden">已下架</option></select><input placeholder="查找昵称、内容或 ID" aria-label="查找昵称、内容或 ID" maxlength="80"><button>查询</button></form>
+    <p id="audit-tip" role="status"></p><div id="audit-rows"></div><div id="audit-page"></div>
+    </div>
+  </div>
+</dialog>
+<dialog class="hub" id="signup-box" aria-labelledby="signup-title">
+  <div class="pref-head"><h2 id="signup-title">注册与邀请码</h2><button data-close aria-label="关闭">×</button></div>
+  <form id="signup-policy">
+    <label>注册方式<select id="signup-mode">
+      <option value="open">开放注册</option><option value="invite">仅凭邀请码注册</option><option value="closed">暂停所有注册</option>
+    </select></label>
+    <label id="signup-text-field">登录页提示<textarea id="signup-text" maxlength="200" rows="2" placeholder="留空使用默认提示"></textarea></label>
+    <div class="gate-line"><small id="signup-description"></small><button class="primary">保存设置</button></div>
+  </form>
+  <div class="gate-line"><h3>一次性邀请码</h3><small id="signup-count"></small></div>
+  <form id="signup-batch" class="gate-line">
+    <label>生成数量<input type="number" required min="1" max="100" value="10" id="signup-quantity"></label>
+    <button>生成邀请码</button>
+  </form>
+  <div id="signup-results" hidden>
+    <strong>完整邀请码仅在本次生成后显示，请及时保存。</strong>
+    <textarea id="signup-output" rows="4" readonly spellcheck="false" aria-label="本次生成的邀请码"></textarea>
+    <div class="gate-line"><button id="signup-copy">复制全部</button><button id="signup-dismiss">已保存，隐藏</button></div>
+  </div>
+  <div class="gate-line"><h3>使用记录</h3>
+    <select id="signup-filter" aria-label="邀请码状态"><option value="">全部状态</option><option value="ready">可使用</option><option value="used">已使用</option><option value="revoked">已废弃</option></select>
+  </div>
+  <div id="signup-rows"></div><div id="signup-pages" class="gate-line"></div>
+</dialog>
+<dialog class="hub" id="policy-box" aria-labelledby="policy-title">
+  <div class="pref-head"><h2 id="policy-title">账号权限与云空间</h2><button data-close aria-label="关闭">×</button></div>
+  <p id="policy-hint"></p>
+  <form id="policy-form">
+    <div id="policy-global">
+      <label>普通用户（MB）<input name="member" type="number" required min="0" max="1048576"></label>
+      <label>管理员及超级管理员（MB）<input name="admin" type="number" required min="0" max="1048576"></label>
+    </div>
+    <div id="policy-one">
+      <label>平台角色<select name="role"><option value="member">普通用户</option><option value="admin">管理员</option><option value="super" disabled>超级管理员</option></select></label>
+      <label>个人额度（MB）<input name="custom" type="number" min="0" max="1048576" placeholder="留空跟随角色默认值"></label>
+      <small id="role-note"></small>
+    </div>
+    <p>填 0 可暂停新增上传。调低额度会保留已有曲谱。</p>
+    <button class="primary">保存设置</button>
+  </form>
+</dialog>
+<dialog class="hub" id="decision-box">
+  <div class="pref-head"><h2 id="decision-title"></h2><button data-close aria-label="关闭">×</button></div>
+  <form><label for="decision-reason">处理说明</label><textarea id="decision-reason" required maxlength="300" rows="4"></textarea><button class="primary">确认提交</button></form>
+</dialog>
 <dialog class="hub" id="account-box" aria-labelledby="account-title">
  <div class="pref-head"><h2 id="account-title">乐队有谱账号</h2><button data-close aria-label="关闭"><i data-lucide="x"></i></button></div>
  <form id="account-form">
-   <label>昵称<input id="account-name" autocomplete="username" required maxlength="24"></label>
+   <label>用户名<input id="account-name" autocomplete="username" required maxlength="24" placeholder="请输入登录用户名" autocapitalize="none" spellcheck="false"></label>
+   <label id="nickname-field" hidden>公开昵称<input id="signup-nickname" autocomplete="nickname" maxlength="24" disabled placeholder="可重名，例如小林"><small>公开显示示例 <b id="nickname-preview">小林#123456</b>，实际编号由系统随机分配。</small></label>
    <label>密码<input id="account-password" type="password" required autocomplete="current-password" minlength="8" maxlength="128" placeholder="至少 8 个字符"></label>
-   <p>账号用于发布歌单和加入乐队。访客可以看谱和排练。</p>
+   <p id="account-hint">使用用户名和密码登录。旧账号仍可用原登录名。</p>
+   <p id="signup-notice" role="status" hidden></p>
+   <label id="signup-code-field" hidden>注册邀请码<input id="signup-code" maxlength="48" disabled autocomplete="off" placeholder="请输入平台邀请码，区别于乐队邀请码" spellcheck="false"></label>
    <div id="signup-check" hidden>
      <div id="captcha-widget"></div>
      <div id="captcha-local" hidden>
@@ -579,8 +873,8 @@
 </dialog>
 <dialog class="hub" id="band-picker" aria-labelledby="picker-title">
  <div class="pref-head"><h2 id="picker-title">添加曲谱</h2><button data-close aria-label="关闭"><i data-lucide="x"></i></button></div>
- <p>从在线谱库或我的曲谱中选择，暂不支持 PDF。</p>
- <input type="search" id="picker-search" aria-label="搜索可添加的曲谱" placeholder="搜索曲名、作者或格式">
+ <p>从在线谱库、个人云谱或收藏中选择，暂不支持 PDF。</p>
+ <input type="search" id="picker-search" maxlength="80" aria-label="搜索可添加的曲谱" placeholder="搜索曲名、作者或格式">
  <div id="band-catalog"></div>
 </dialog>
 
@@ -590,6 +884,23 @@
  <form id="note-form"><label>起始小节<input required type="number" min="1" id="note-bar"></label>
  <label>给队友的标注<textarea id="note-body" rows="3" maxlength="300" required placeholder="如：副歌第二遍，鼓和贝斯一起进"></textarea></label>
  <div class="room-actions"><span>队内共享</span><button class="primary">保存标注</button></div></form>
+</dialog>
+<dialog class="hub" id="instrument-box">
+  <div class="pref-head"><h2>调弦与变调夹</h2><button data-close aria-label="关闭">×</button></div>
+  <form id="instrument-form">
+    <label>调弦预设<select id="preset"></select></label>
+    <label>从低音弦到高音弦 · 空格分隔<input id="custom-strings" required maxlength="80" placeholder="E2 A2 D3 G3 B3 E4" spellcheck="false"></label>
+    <label>变调夹品位（0 为不夹）<input id="capo" type="number" min="0" max="12" step="1" required></label>
+    <p>保持歌曲实际音高，重新分配弦位。指板以夹位为 0 品，和弦名称显示按法。超出音域的音请查看五线谱。</p>
+    <div class="lineup"><button type="button" id="reset-strings">恢复原谱</button><button class="primary">应用到当前轨道</button></div>
+  </form>
+</dialog>
+<dialog class="hub" id="take-box">
+  <div class="pref-head"><h2 id="take-title">保存录音</h2><button data-close aria-label="关闭">×</button></div>
+  <audio controls id="take-audio"></audio>
+  <p id="take-hint" role="status"></p>
+  <div class="take-actions"><button id="take-raw">保存原声</button><button id="take-mix" class="primary">渲染整曲 WAV</button></div>
+  <div class="take-actions"><button id="take-share">共享到排练室</button><button id="take-team">保存到乐队空间</button></div>
 </dialog>
 <dialog class="hub" id="record-box" aria-labelledby="record-title">
  <div class="pref-head"><h2 id="record-title">合练录制完成</h2><button data-close aria-label="关闭"><i data-lucide="x"></i></button></div>

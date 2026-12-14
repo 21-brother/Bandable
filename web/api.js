@@ -24,6 +24,7 @@ function offline(message){
 async function discover(){
   const r=await fetch(configPath,{cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(12000)});
   if(!r.ok)throw Error('读取连接配置失败');
+  if(r.headers.get('X-Riffroom-Preview')==='fnos'&&location.hostname==='127.0.0.1')previewVersion();
   const cfg=await r.json();
   const url=new URL(cfg.apiBase);
   if(cfg.backend!==(lanEntry?'lan':undefined) || cfg.apiVersion!==1 || cfg.mode!=='direct' || cfg.apiBase!==url.origin+'/api/v1' ||
@@ -56,4 +57,38 @@ export function onReconnect(refresh){
     retry.disabled=true;
     try{await refresh();}catch{if(banner.hidden)offline(route+'服务未连接');}finally{retry.disabled=false;}
   };
+}
+
+let checking=false;
+async function previewVersion(){
+  if(checking)return;
+  checking=true;
+  const p=document.createElement('div');
+  p.id='preview-version';p.setAttribute('role','status');
+  banner.before(p);
+  document.title+=' · 本机预览';
+  elPreview('本机预览 · 飞牛内网');
+  function elPreview(name){
+    document.getElementById('entry-name').textContent=name;
+    for(const a of document.querySelectorAll('.switch-entry'))a.hidden=true;
+  }
+  let waiting=false;
+  async function check(){
+    try{
+      const r=await fetch('/api/preview-health',{cache:'no-store',signal:AbortSignal.timeout(8000)});
+      const data=await r.json();
+      if(data.service!=='riffroom-api'||!data.ready)throw Error();
+      p.textContent='本机预览　·　飞牛 '+data.release+'　·　账号、乐队和社区操作会写入真实后端';
+      if(data.platformControls===true){
+        p.className='ready';
+        if(waiting){
+          const b=document.createElement('button');b.textContent='已升级，刷新启用';b.onclick=()=>location.reload();p.append(b);
+        }
+        return;
+      }
+      p.textContent+='　·　后端尚不支持平台开关，请升级后刷新页面';
+    }catch{p.textContent='本机预览　·　等待内网飞牛连接，仍可打开本机曲谱';}
+    waiting=true;setTimeout(check,15000);
+  }
+  check();
 }

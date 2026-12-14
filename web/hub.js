@@ -1,20 +1,23 @@
+import {submissions} from './submissions.js';
+import {catalogAdmin} from './catalog.js';
 import {originalLevel,difficultyBadge} from './difficulty.js';
+import {createSupport,createViewMode} from './support.js';
 import {createWorkspace} from './workspace.js';
 import {apiFetch} from './api.js';
 import {registrationForm} from './registration.js';
 const el=id=>document.getElementById(id);
 const node=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text});
-export async function hubRequest(action,data={},meta) {
+export async function hubRequest(action,data={},meta,timeout) {
   const headers={'X-Riffroom':'1'};
   if(meta) headers['X-Score']=encodeURIComponent(JSON.stringify(meta));
   const res=await apiFetch('/hub/'+action,{method:'POST',headers,body:meta?data:JSON.stringify(data),
-    signal:AbortSignal.timeout(20000),keepalive:action==='config'});
+    signal:AbortSignal.timeout(timeout??(action==='catalog-import'?120000:20000)),keepalive:action==='config'});
   if(!res.ok) throw new Error((await res.json()).error||'请求未完成');
-  return ['file','stem-audio'].includes(action)?res.blob():res.json();
+  return ['file','stem-audio','review-file'].includes(action)?res.blob():res.json();
 }
 const open=id=>{const d=el(id);d.querySelector('.hub-error')?.remove();if(!d.open)d.showModal();};
 export function report(error){
-  const d=[...document.querySelectorAll('dialog[open]')].at(-1);
+  const d=document.activeElement?.closest('dialog[open]')||[...document.querySelectorAll('dialog[open]')].at(-1);
   if(!d) return alert(error.message);
   d.querySelector('.hub-error')?.remove();
   const p=node('p',error.message);
@@ -33,23 +36,31 @@ function button(text,fn){
   b.onclick=run(fn);
   return b;
 }
-export function drawRecordings(items,remove){
-  for(const row of el('parts').querySelectorAll('.recorded'))row.remove();
+export function drawRecordings(items,remove,save,local=false){
+  for(const row of el('parts').querySelectorAll(local?'.recorded.local':'.recorded:not(.local)'))row.remove();
   for(const c of items){
     const card=el('parts').children[c.track];
     if(!card)continue;
     const row=document.createElement('div');
-    row.className='recorded';
+    row.className='recorded'+(local?' local':'');
     const text=document.createElement('span');
     text.textContent='● Recorded · '+c.owner+(c.ref?' · 乐队':'');
     text.title='速度 '+c.speed+'× · 变调 '+c.shift+' · 合练自动使用';
     row.append(text);
+    if(local){
+      text.title='仅本机回放 · 点击切换 · '+c.speed+'× · 变调 '+c.shift;
+      const toggle=button('听',()=>{c.enabled=!c.enabled;toggle.setAttribute('aria-pressed',c.enabled);});
+      toggle.title='本机练习时回放';toggle.setAttribute('aria-pressed',c.enabled);row.append(toggle);
+    }
+    const download=button('保存',()=>save(c));download.disabled=!!c.locked;
+    download.title=c.locked?'加入已开启录音回放的合练后可保存':'保存原声或渲染整曲';
+    row.append(download);
     if(c.mine||c.captain){
       const del=document.createElement('button');
       del.title='删除录制';del.setAttribute('aria-label','删除录制');
       del.innerHTML='<i data-lucide="trash-2"></i>';
       del.onclick=async()=>{
-        if(!confirm(c.ref?'删除乐队空间中的这条录音？全队后续合练将停用它。':'删除房间中的这条录音？'))return;
+        if(!confirm(c.local?'删除此浏览器中的录音？':c.ref?'删除乐队空间中的这条录音？全队后续合练将停用它。':'删除房间中的这条录音？'))return;
         try{
           await remove(c);
         }catch(e){report(e);}
@@ -61,78 +72,114 @@ export function drawRecordings(items,remove){
   if(items.length)lucide.createIcons();
 }
 export function createCommunity(app) {
+  const view=createViewMode();
   const guest=()=>({lists:[],bands:[],publications:[]});
   let state=guest(),sheet,saveTimer,refreshId=0;
-  const base=s=>app.library.find(x=>x.id===s.id)??{...s,asset:s.id,filename:s.title+'.'+s.ext,source:'社区曲谱'};
+  const base=s=>s.catalog||s.unavailable?s:{...s,asset:s.id,filename:s.title+'.'+s.ext,source:'社区曲谱'};
   const bandSong=(b,s)=>({...base(s),band:b.id,songId:s.id,id:'band:'+b.id+':'+s.id,team:b.name});
+  const loadingBands=new WeakMap();
+  async function loadBand(b){
+    if(!b||b.songs)return;
+    if(!loadingBands.has(b)){
+      const task=hubRequest('band-songs',{band:b.id}).then(result=>{
+        if(state.bands.includes(b))Object.assign(b,result);
+      }).finally(()=>loadingBands.delete(b));
+      loadingBands.set(b,task);
+    }
+    return loadingBands.get(b);
+  }
   const groups=()=>state.bands.flatMap(b=>{
-    const songs=b.songs.map(s=>bandSong(b,s)).filter(s=>s.ext!=='pdf');
+    if(!b.songs)return [{id:'band:'+b.id,name:'乐队 · '+b.name,count:b.songCount},
+      {id:'set:'+b.id,name:'排练单 · '+b.name,count:b.setCount}].filter(g=>g.count).map(g=>({...g,songs:[],fetch:()=>loadBand(b)}));
+    const songs=b.songs.map(s=>bandSong(b,s)).filter(s=>!s.unavailable&&s.ext!=='pdf');
     const ordered=(b.setlist||[]).map(id=>songs.find(s=>s.songId===id)).filter(Boolean);
     return [{name:'乐队 · '+b.name,id:'band:'+b.id,songs},{name:'排练单 · '+b.name,id:'set:'+b.id,songs:ordered}];
-  }).filter(g=>g.songs.length);
+  }).filter(g=>g.count||g.songs.length);
   const selected=()=>state.publications.find(x=>x.local===app.collections.shelf()?.id);
   function render(){
-    el('hot').hidden=el('online').getAttribute('aria-pressed')!=='true' || !!el('query').value;
+
     el('publish-list').textContent=selected()?'更新公开歌单':'公开歌单';
     el('hide-list').hidden=!selected();
     el('account').querySelector('span').textContent=state.me?.name||'登录';
     const account=el('account'),avatar=account.querySelector('b');
-    account.title=state.me?'个人主页 · '+state.me.name:'账号登录';
+    account.title=state.me?'账户菜单 · '+state.me.name:'账号登录';
     account.setAttribute('aria-label',account.title);
     avatar.hidden=!state.me;
     avatar.textContent=state.me?.avatar||Array.from(state.me?.name||'')[0]?.toUpperCase()||'';
     account.classList.toggle('signed-in',!!state.me);
+    manage.render(view.staff(state.me)?state.me.id:null);
+    posts.reset();support.render();
     renderWorkspace();
   }
   async function refresh(){
     const id=++refreshId;
-    const result=await hubRequest('home');
+    const result=await hubRequest('home',{summary:true});
     if(id!==refreshId)return;
+    if(state.me&&state.me.id!==result.me?.id)clearPrivateSession();
     state=result;
+    signup.update(state.registration);
+    app.setRoomsEnabled(state.roomsEnabled!==false);
+    app.setListPicks(state.lists.filter(l=>l.pin));
+    view.sync(state.me);
+    app.syncAccount(state.me);
     render();
-    el('hot-list').replaceChildren();
-    el('hot-more').hidden=!state.lists.length;
-    if(!state.lists.length){
-      el('hot-list').append(node('span','还没有公开歌单。把排练曲目整理成歌单，分享给其他乐手。'),button('去我的歌单',()=>el('playlists').click()));
-    }
-    for(const [i,list] of state.lists.slice(0,4).entries()){
-      const card=button('',()=>openPublic(list));
-      card.className='hot-card';
-      const art=node('i','');art.className='cover c'+[6,1,2,4][i];
-      const info=node('span','');
-      info.append(node('b',list.name),node('small',list.author+' · '+list.songs.length+' 首 · '+list.stars+' 收藏'));
-      card.append(art,info);
-      el('hot-list').append(card);
-    }
+    if(!el('hot').hidden)searchLists();
     if(state.me)el('account-box').close();
   }
   const login=()=>{if(state.me)return true;open('account-box');return false;};
+  const authEvents=typeof BroadcastChannel==='function'?new BroadcastChannel('riffroom-auth'):null;
+  function resetAccount(){
+    refreshId++;
+    if(state.me)clearPrivateSession();
+    state=guest();
+    view.sync(null);
+    app.syncAccount();
+    listGeneration++;el('playlist-grid').replaceChildren();el('playlist-pages').replaceChildren();likedOnly=false;listPage=0;
+    render();
+  }
+  if(authEvents)authEvents.onmessage=()=>{
+    resetAccount();
+    refresh().catch(()=>app.message('登录已变化，请重新加载'));
+  };
   const signup=registrationForm(hubRequest);
   el('account-form').onsubmit=run(async()=>{
     const registering=signup.active();
     const details={name:el('account-name').value,password:el('account-password').value};
     try{
-      if(registering)Object.assign(details,signup.answers());
+      if(registering){
+        if(!state.handles)throw Error('请先将后端升级至 0.18.0 后再注册');
+        Object.assign(details,signup.answers(),{nickname:el('signup-nickname').value.trim()});
+      }
       await hubRequest(registering?'register':'login',details);
     }catch(err){
       if(registering&&signup.active())signup.reload();
       throw err;
     }
+    authEvents?.postMessage('change');
     el('account-password').value='';
     await refresh();
     if(!state.me)throw Error('登录状态未保存，请检查浏览器的 Cookie 设置。');
     app.message('已登录 · '+state.me.name);
   });
+  function clearPrivateSession(){
+    clearTimeout(saveTimer);saveTimer=0;
+    sheet=null;
+    el('note-list').replaceChildren();
+    el('team-hint').textContent=el('team-hint').title='';
+    app.signOutReader();
+  }
   el('logout').onclick=run(async()=>{
+    if(app.inRoom()&&!confirm('退出账号会同时离开排练室。若你是房主，房间将解散。继续退出吗？'))return;
     await hubRequest('logout');
-    state=guest();
-    el('hot-list').replaceChildren();
-    render();
+    authEvents?.postMessage('change');
+    resetAccount();
     await refresh();
     app.message('已退出账号');
   });
   for(const close of document.querySelectorAll('[data-close]')) close.onclick=()=>close.closest('dialog').close();
-  function openPublic(list) {
+  let publicRequest=0;
+  async function openPublic(list) {
+    const requestId=++publicRequest;
     open('public-box');
     const rows=el('public-items');
     rows.replaceChildren();
@@ -141,35 +188,113 @@ export function createCommunity(app) {
       for(const l of state.lists) rows.append(button(l.name+' · '+l.author+' · '+l.stars+' 收藏',()=>openPublic(l)));
       return;
     }
+    if(!list.songs){
+      rows.append(node('p','正在读取歌单…'));
+      try{list=await hubRequest('public-list',{id:list.id});}
+      catch(e){
+        if(publicRequest===requestId)rows.replaceChildren(node('p',e.message));
+        return;
+      }
+      if(requestId!==publicRequest||!el('public-box').open)return;
+      el('public-title').textContent=list.name;
+      rows.replaceChildren();
+    }
     const head=node('div','');head.className='lineup';
-    head.append(node('span',list.author+' · '+list.songs.length+' 首'),button((list.liked?'取消收藏':'收藏')+' · '+list.stars,async()=>{
+    head.append(node('span',list.author+' · '+(list.count??list.songs.length)+' 首'),button((list.liked?'取消收藏':'收藏')+' · '+list.stars,async()=>{
       if(!login())return;
-      await hubRequest('like',{id:list.id,like:!list.liked});await refresh();openPublic(state.lists.find(l=>l.id===list.id));
+      await hubRequest('like',{id:list.id,like:!list.liked});await refresh();return openPublic({id:list.id,name:list.name});
     }));
+    if(!list.mine&&state.support)head.append(button('反馈',()=>support.submit('list',list.id,list.name)));
     rows.append(head);
     for(const s of list.songs){
       const song={...base(s),list:list.id,songId:s.id};
       const entry=button(song.title+(s.reviewed?' · 已精校':''),()=>{el('public-box').close();return app.show(song);});
+      entry.disabled=!!s.unavailable;
       entry.append(difficultyBadge(song));
-      rows.append(entry);
+      const line=node('div','');line.className='public-song-row';
+      line.append(entry);
+      if(!s.unavailable)line.append(button('收藏',()=>app.collections.edit({...s,id:s.catalogId||s.id})));
+      rows.append(line);
     }
   }
-  el('hot-more').onclick=()=>openPublic();
+  let likedOnly=false,listPage=0,listGeneration=0,listTimer;
+  async function searchLists(){
+    if(el('hot').hidden)return;
+    const seq=++listGeneration,grid=el('playlist-grid'),pages=el('playlist-pages');
+    el('list-title').textContent=likedOnly?'收藏的歌单':'热门歌单';
+    grid.replaceChildren(node('p','正在查询…'));pages.replaceChildren();
+    try{
+      const {items,total}=await hubRequest('public-lists',{q:el('list-query').value.trim(),liked:likedOnly,offset:listPage*12});
+      if(seq!==listGeneration)return;
+      if(!items.length&&listPage){listPage=0;return searchLists();}
+      grid.replaceChildren();
+      if(!items.length){
+        const blank=node('div','');blank.className='playlist-empty';
+        blank.append(node('strong',el('list-query').value?'没有找到相关歌单':likedOnly?'尚未收藏歌单':'还没有公开歌单'),
+          node('p',likedOnly?'在热门歌单中点击收藏，就可以在这里找到它。':'可以在「我创建的歌单」中公开分享曲目。'),
+          button(likedOnly?'浏览热门歌单':'我创建的歌单',()=>{
+            if(likedOnly){app.selectLibrary(false);el('browse-lists').click();}
+            else app.selectLibrary('playlists');
+          }));
+        grid.append(blank);
+      }
+      for(const [i,l] of items.entries()){
+        const card=node('article',''),openList=button('',()=>openPublic(l)),art=node('i','');
+        art.className='cover c'+i%7;art.textContent=Array.from(l.name)[0];
+        const info=node('span','');
+        info.append(node('strong',l.name),node('small',(l.pin&&!likedOnly?'置顶 · ':'')+l.author+' · '+l.count+' 首'));
+        openList.append(art,info);openList.title=l.name;
+        const star=button((l.liked?'已收藏':'收藏')+' · '+l.stars,async()=>{
+          if(!login())return;
+          await hubRequest('like',{id:l.id,like:!l.liked});await searchLists();
+        });
+        star.setAttribute('aria-pressed',!!l.liked);
+        card.append(openList,star);grid.append(card);
+      }
+      if(total>12){
+        const move=n=>{listPage+=n;return searchLists();};
+        const prev=button('上一页',()=>move(-1)),next=button('下一页',()=>move(1));
+        prev.disabled=!listPage;next.disabled=(listPage+1)*12>=total;
+        pages.append(prev,node('span',(listPage+1)+' / '+Math.ceil(total/12)),next);
+      }
+    }catch(e){if(seq===listGeneration)grid.replaceChildren(node('p',e.message));}
+  }
+  el('list-query').oninput=()=>{
+    listGeneration++;clearTimeout(listTimer);listPage=0;
+    listTimer=setTimeout(searchLists,200);
+  };
+  function openLists(liked){
+    clearTimeout(listTimer);likedOnly=liked;listPage=0;
+    el('list-query').value='';return searchLists();
+  }
   async function upload(song) {
     if(!song) throw Error('缺少曲谱，请重新选择');
+    if((song.catalog||song.cloud)&&song.sha)return song.ext==='pdf'?{id:song.id}:{id:song.id,sha256:song.sha};
     const file=await app.getFile(song);
-    if(app.library.some(s=>s.id===song.id))return {id:song.id,sha256:await app.fileKey(file.blob)};
-    const asset=await hubRequest('upload',file.blob,{title:song.title,ext:song.ext,difficulty:originalLevel(song)});
+    const sha256=await app.fileKey(file.blob);
+    if(song.catalog||song.cloud||app.library.some(s=>s.id===song.id&&s.sha===sha256))return song.ext==='pdf'?{id:song.id}:{id:song.id,sha256};
+    const asset=await hubRequest('upload',file.blob,{title:song.title,ext:song.ext,difficulty:originalLevel(song),account:state.me?.id});
     return song.ext==='pdf'?{id:asset.id}:asset;
   }
   el('publish-list').onclick=run(async()=>{
     if(!login()) return;
     const g=app.collections.shelf();
     if(!g?.ids.length) throw Error('请先添加曲谱');
-    if(!confirm('公开《'+g.name+'》的当前版本？本地曲谱将上传，并公开当前账号对应的精校数据，所有访客均可查看和下载。请确认你有分享权限。'))return;
-    const songs=[];
-    for(const id of g.ids) songs.push(await upload(app.catalog().find(s=>s.id===id)));
-    await hubRequest('publish',{local:g.id,name:g.name,songs:[...new Set(songs.map(s=>s.id))],extras:Object.fromEntries(songs.map(s=>[s.id,s.sha256]))});
+    if(!confirm('公开《'+g.name+'》的当前版本？仅分享已上架的曲谱及当前账号对应的精校数据，所有访客均可查看和下载。请确认你有分享权限。'))return;
+    const songs=[],account=state.me.id;
+    await app.loadChoices();
+    const lookup=new Map(app.catalog().map(s=>[s.id,s]));
+    for(const id of g.ids){
+      if(state.me?.id!==account)throw Error('登录已变化，请重新发布');
+      const song=lookup.get(id);
+      if(!song||song.unavailable)throw Error('歌单中有曲谱已下架或不可用，请移除后重试');
+      if(song.catalog){songs.push(await upload(song));continue;}
+      const sha=song.sha||await app.fileKey((await app.getFile(song)).blob);
+      const entry=(await hubRequest('catalog',{sha,limit:1})).items[0];
+      if(!entry)throw Error('《'+song.title+'》还未上架，请在「个人主页 → 我的投稿」提交新谱，或从歌单移除。');
+      songs.push(await upload(entry));
+    }
+    await hubRequest('publish',{account,local:g.id,name:g.name,songs:[...new Set(songs.map(s=>s.id))],extras:Object.fromEntries(songs.map(s=>[s.id,s.sha256]))});
     await refresh();app.message('歌单已公开。后续修改请点击「更新公开歌单」。');
   });
   async function hide(list){
@@ -177,17 +302,21 @@ export function createCommunity(app) {
     await hubRequest('unpublish',{id:list.id});await refresh();app.message('已取消公开');
   }
   el('hide-list').onclick=run(()=>hide(selected()));
-  const renderWorkspace=createWorkspace({app,button,run,open,home:()=>state,refresh,request:hubRequest,base,bandSong,upload,hide,openPublic});
+  const manage=catalogAdmin({request:hubRequest,button,open,run,saveFile:app.saveFile,updated:()=>Promise.all([app.refreshCatalog(),refresh()])});
+  const posts=submissions({getFile:app.getFile,request:hubRequest,login,button,open,run,home:()=>state});
+  const support=createSupport({app,view,redraw:render,home:()=>state,login,button,open,run,refresh,request:hubRequest});
+  const renderWorkspace=createWorkspace({app,loadBand,support,button,run,open,home:()=>state,refresh,request:hubRequest,base,bandSong,upload,hide,openPublic});
   function reset(){
     if(saveTimer) save().catch(()=>{});
     sheet=null;
     el('team-bar').hidden=true;el('note-box').close();
   }
   async function load(song) {
-    const find=()=>state.bands.find(b=>b.id===song.band && b.songs.some(x=>x.id===song.songId));
+    const find=()=>state.bands.find(b=>b.id===song.band);
     if(!find())await refresh();
     const b=find();
-    if(!b)return;
+    await loadBand(b);
+    if(!b?.songs?.some(x=>x.id===song.songId))return;
     const ref={band:b.id,id:song.songId};
     const data=await hubRequest('sheet',ref);
     return {...data,ref,name:b.name};
@@ -199,7 +328,7 @@ export function createCommunity(app) {
     drawRecordings(items.map(item=>({...item,ref})),async item=>{
       await hubRequest('stem-delete',{...ref,clip:item.id});
       await standaloneClips(owner);
-    });
+    },item=>app.openTake(item,()=>hubRequest('stem-audio',{...ref,clip:item.id})));
   }
   function mount(data,fromRoom){
     sheet=data;
@@ -263,5 +392,8 @@ export function createCommunity(app) {
   function restoreClips(){
     if(sheet)standaloneClips(sheet).catch(()=>app.message('未能读取乐队录音'));
   }
-  return {nickname:()=>state.me?.name,account:()=>state.me?.id,render,refresh,groups,load,mount,reset,displayBar,restoreClips,ref:()=>sheet?.ref};
+  async function runCloud(song){
+    try{await posts.fromCloud(song);}catch(e){app.message(e.message);}
+  }
+  return {openPublic,openLists,submitCloud:runCloud,reportScore:s=>support.submit('score',s.catalogId||s.id,s.title),nickname:()=>state.me?.name,handles:()=>!!state.handles,account:()=>state.me?.id,render,refresh,groups,load,mount,reset,displayBar,restoreClips,ref:()=>sheet?.ref};
 }

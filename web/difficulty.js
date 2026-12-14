@@ -1,6 +1,5 @@
 // Original difficulty is evaluated before arranging, transposing or adjusting speed.
 export const gradesOfScore=['待评估','入门','基础','进阶','高阶','挑战'];
-const catalog={coast:2,train:3,sunset:1,tide:2,pine:2,Canon_in_D:3,Fur_Elise_Easy_Piano:2,'Erik_Satie_-_Gymnopedie_No.1':3};
 const known=new Map();
 export function estimateDifficulty(score){
   let peak=0;
@@ -31,7 +30,7 @@ export function estimateDifficulty(score){
 }
 export function originalLevel(song){
   const id=song.songId||song.id;
-  return catalog[id]||song.difficulty||known.get(id)||0;
+  return song.difficulty||known.get(id)||0;
 }
 export function rateScore(song,score){
   const level=originalLevel(song)||estimateDifficulty(score);

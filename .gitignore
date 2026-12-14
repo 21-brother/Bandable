@@ -15,3 +15,8 @@ storage/
 *.pem
 *.key
 cloudflare.yml
+
+# Local source scores and private library manifest
+/seed/library.json
+/seed/*.mxl
+/seed/zaijian-jieke.gp

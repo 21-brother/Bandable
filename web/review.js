@@ -20,6 +20,60 @@ export function reviewEditor({start,commit,reset}){
   const dialog=el('box'),rows=el('chords'),key=el('key'),section=el('section');
   let ctx,data,i,unit,busy=false;
   const problem=message=>{el('error').textContent=message;};
+  const partRows=document.getElementById('section-rows');
+  let editingParts=false,original=[];
+  function addRow(start,name) {
+    const count=ctx.bars.length;
+    const row=document.createElement('div');
+    row.className='section-row';
+    const at=document.createElement('input'),title=document.createElement('input'),remove=document.createElement('button');
+    const first=!partRows.childElementCount;
+    Object.assign(at,{type:'number',min:first?1:2,max:count,required:true,value:start+1,readOnly:first});
+    at.setAttribute('aria-label','起始小节');
+    Object.assign(title,{type:'text',value:name,required:true,maxLength:128});
+    title.setAttribute('aria-label','段落名称');
+    Object.assign(remove,{type:'button',textContent:'×',disabled:first,title:'删除段落'});
+    remove.setAttribute('aria-label','删除段落');
+    remove.onclick=()=>row.remove();
+    row.append(at,title,remove);
+    partRows.append(row);
+    return title;
+  }
+  function fill(parts) {
+    partRows.replaceChildren();
+    problem('');
+    for (const {start,name} of parts) addRow(start,name);
+  }
+  function readParts(){
+    const changes=Array.from(partRows.children,({children})=>({
+      start:Number(children[0].value)-1,name:children[1].value.trim()
+    })).sort((a,b)=>a.start-b.start);
+    if(changes[0]?.start!==0||changes.some((s,n)=>!s.name||!Number.isInteger(s.start)||s.start<0||
+      s.start>=ctx.bars.length||changes[n-1]?.start===s.start))throw Error('请填写段落名称，起始小节需有效且不能重复。');
+    data.sections=changes;
+  }
+  function switchTo(parts,initial=false){
+    if(!ctx||busy||(!initial&&editingParts===parts))return;
+    try{
+      if(!initial)editingParts?readParts():read();
+      editingParts=parts;
+      el('parts-tab').setAttribute('aria-pressed',parts);
+      el('bars-tab').setAttribute('aria-pressed',!parts);
+      el('parts').hidden=!parts;el('bars').hidden=parts;
+      if(parts)fill(data.sections);else display(i);
+    }catch(e){problem(e.message);}
+  }
+  el('parts-tab').onclick=()=>switchTo(true);
+  el('bars-tab').onclick=()=>switchTo(false);
+  document.getElementById('restore-sections').onclick=()=>fill(original);
+  document.getElementById('add-section').onclick=()=>{
+    const used=new Set([...partRows.children].map(row=>+row.children[0].value-1));
+    let start=i;
+    while(used.has(start)&&start<ctx.bars.length)start++;
+    if(start===ctx.bars.length){start=1;while(used.has(start))start++;}
+    if(start>=ctx.bars.length)return problem('每个小节都已有段落。');
+    addRow(start,'新段落').select();
+  };
   function beat(tick){return String(+(1+tick/unit).toFixed(6));}
   function row(name,from,to){
     const line=document.createElement('div');
@@ -114,15 +168,20 @@ export function reviewEditor({start,commit,reset}){
     try{
       ctx=start();
       if(!ctx)return;
-      data=ctx.draft;
+      data=ctx.draft;i=ctx.index;
+      original=data.sections.map(s=>({...s}));
       el('info').textContent=(ctx.fixed?'已精校 · 不再自动识别':'请核对自动分析结果')+' · 共 '+ctx.bars.length+' 小节，按原调编辑。';
       el('reset').hidden=!ctx.canReset;
-      el('save').hidden=el('import').hidden=!ctx.editable;
-      el('info').textContent=ctx.scope+' · '+el('info').textContent;
-      el('help').textContent=ctx.editable?
-        (ctx.ref?.band?'保存后所有队员可见。':'')+'只保存精校数据，原谱保持不变。再次保存将覆盖当前标注。':
-        '仅可导出标注。若要保存自己的修改，请下载原谱并在个人曲库导入 JSON。';
-      display(ctx.index);
+      el('save').hidden=!ctx.editable;
+      el('cloud').hidden=!ctx.personalCopy;
+      el('import').hidden=!ctx.editable&&!ctx.personalCopy;
+      el('save').textContent=ctx.ref?.band?'保存到乐队':ctx.ref?.account?'保存到个人云':'保存到本机';
+      el('info').textContent=(ctx.guestCopy?'本机访客记录':ctx.scope)+' · '+el('info').textContent;
+      el('help').textContent=ctx.offlineReview?'云精校未能读取，暂时只能导出 JSON。重新打开原谱后可重试。':ctx.ref?.account?'按原谱内容自动匹配，下次打开自动应用。只上传精校标注和曲名，原谱可另行上传。':
+        ctx.ref?.band&&ctx.editable?'保存到乐队后所有队员可见。另存到个人云可在个人曲库使用。':
+        ctx.editable?'访客精校只保存在本机。登录后重新打开同一份原谱即可保存到个人云。':
+        ctx.personalCopy?'当前共享谱只读。可将标注另存到个人云，原有个人精校将被覆盖。':'当前曲谱只读，可导出 JSON。';
+      switchTo(true,true);
       dialog.showModal();
     }catch(e){alert(e.message);}
   };
@@ -136,27 +195,28 @@ export function reviewEditor({start,commit,reset}){
       const obj=JSON.parse(await file.text());
       if(active!==ctx||busy)return;
       data=ctx.draft=validateExtra(obj,ctx.sha256,ctx.bars);
-      display(i);
-      el('help').textContent='已载入整首标注，点击保存精校后生效。';
+      switchTo(editingParts,true);
+      el('help').textContent='已载入整首标注，点击保存后生效。';
     }catch(err){problem(err instanceof SyntaxError?'无法解析 JSON 文件。':err.message);}
   };
   async function submit(action){
     if(busy||!ctx)return;
     const active=ctx;
     try{
-      if(action!=='reset')read();
+      if(action!=='reset')editingParts?readParts():read();
       busy=true;
       dialog.inert=true;
       if(action==='reset')await reset(ctx);
-      else await commit(ctx,action==='export');
+      else await commit(ctx,action==='export',action==='cloud');
       if(active===ctx && action!=='export')dialog.close();
       else if(active===ctx)problem('');
     }catch(e){problem(e.message);}
     finally{busy=false;dialog.inert=false;}
   }
+  el('cloud').onclick=()=>{if(confirm('将这份标注另存到个人云？同一原谱已有的个人精校会被覆盖。'))submit('cloud');};
   el('save').onclick=()=>submit('save');
   el('export').onclick=()=>submit('export');
   el('reset').onclick=()=>{
-    if(confirm('删除'+ctx.scope+'的整首精校数据并恢复自动分析？此操作无法撤销。'))submit('reset');
+    if(confirm('删除'+(ctx.guestCopy?'当前浏览器':ctx.scope)+'的整首精校数据并恢复自动分析？此操作无法撤销。'))submit('reset');
   };
 }

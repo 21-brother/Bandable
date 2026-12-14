@@ -1,11 +1,28 @@
-import {measureEcho,sweep,updateClock} from '../web/timing.js';
+import {measureEcho,sweep,updateClock,countPlan,cueText,drums} from '../web/timing.js';
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
 import {createRooms} from '../rooms.mjs';
 
+const beatFixture={tickPosition:0,playbackSpeed:1,score:{tempo:100},tickCache:{masterBars:[
+  {start:0,masterBar:{timeSignatureNumerator:4,timeSignatureDenominator:4},tempoChanges:[{tick:0,tempo:120},{tick:1920,tempo:80}]},
+  {start:3840,masterBar:{timeSignatureNumerator:6,timeSignatureDenominator:8},tempoChanges:[{tick:3840,tempo:100}]}
+]}};
+assert.deepEqual(countPlan(beatFixture),{beats:4,step:500,accent:4});
+assert.deepEqual(countPlan(beatFixture,2200,.75),{beats:4,step:1000,accent:4});
+assert.deepEqual(countPlan(beatFixture,3900),{beats:6,step:300,accent:3});
+assert.equal(cueText(countPlan(beatFixture),2000),'1 / 4');
+assert.equal(cueText(countPlan(beatFixture),400),'4 / 4 · 下一拍进');
+assert.equal(cueText(countPlan(beatFixture),0),'起奏');
+const played=[];
+globalThis.document={getElementById:()=>({})};
+const cancelCue=drums({currentTime:1,sampleRate:4000,createBuffer:(_,length)=>({getChannelData:()=>new Float32Array(length)}),
+  createBufferSource:()=>({connect(){},start:t=>played.push(t),stop(){}})},2500,countPlan(beatFixture));
+cancelCue();delete globalThis.document;
+assert.deepEqual(played,[1.5,2,2.5,3]);
 let now=100000;
 const handle=createRooms({clock:()=>now});
-const score=Buffer.from('test score');
+import {readFileSync} from 'node:fs';
+const score=readFileSync(new URL('../seed/coast.gp',import.meta.url)),nextScore=readFileSync(new URL('../seed/train.gp',import.meta.url));
 const transport={time:1300,tick:2000,speed:1,shift:0,loop:null,playing:false};
 async function send(path,data={},key='',status=200) {
   const body=path.endsWith('/publish')?Buffer.from(data.bytes??score):Buffer.from(JSON.stringify(data));
@@ -128,8 +145,11 @@ assert.deepEqual(roles.members.map(m=>m.track),[0,2,null]);
 await sync({track:-1},key,409);
 assert.equal((await sync({track:1},key)).members[0].track,1);
 assert.equal((await sync({command:'accept',track:1,part:'bass'},key)).jam.joined,true);
-const play=await sync({command:'start',transport});
-assert.equal(play.start,now+3500);
+const countIn={beats:3,step:500,accent:3};
+await sync({command:'start',transport,countIn:{...countIn,step:99999}},guest.key,400);
+const play=await sync({command:'start',transport,countIn});
+assert.equal(play.start,now+2300);
+assert.deepEqual((await sync({},key)).state.countIn,countIn);
 assert.equal(play.members[0].part,'bass');
 assert(!JSON.stringify(play).includes(key));
 const solo=await sync({},third.key);
@@ -157,11 +177,11 @@ await sync({...invitation,targets:[ids[1]]},key);
 await sync({command:'end'},guest.key,409);
 await post('publish',{...meta,bytes:''},key,400);
 assert.deepEqual(await post('score',{},guest.key),score);
-revision=(await post('publish',{...meta,title:'Next',bytes:'two'},key)).revision;
+revision=(await post('publish',{...meta,title:'Next',bytes:nextScore},key)).revision;
 assert.equal(revision,2);
 await post('publish',{revision:1,...meta},key,409);
 await post('score',{revision:1},guest.key,409);
-assert.deepEqual(await post('score',{},guest.key),Buffer.from('two'));
+assert.deepEqual(await post('score',{},guest.key),nextScore);
 await post('sync',{revision:1,ready:true},guest.key);
 const changed=await post('sync',{revision:1,transport:live},key);
 assert.equal(changed.song.title,'Next');
@@ -197,3 +217,10 @@ for(const rate of [44100,48000]) {
   assert.equal(measureEcho(wave,samples,rate,spacing),73);
 }
 console.log('Room permissions, targeted invites, listeners, track validation, opt-out, countdown, clock, echo calibration, score switches and expiry passed');
+
+// Unknown room IDs still count against the join budget, independently of sync requests.
+now+=120000;
+for(let i=0;i<40;i++)await send('AAAAAAAA/join',{name:'测试'},'',404);
+await send('AAAAAAAA/join',{name:'测试'},'',429);
+now+=1100;
+await send('AAAAAAAA/join',{name:'测试'},'',404);

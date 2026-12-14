@@ -1,3 +1,4 @@
+import {verifyStorage} from '../tools/check-storage.mjs';
 import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,readdirSync,rmSync,renameSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -50,7 +51,9 @@ try{
   db.exec("DELETE FROM stems WHERE id='a'");
   store.collect();assert(existsSync(record));
   db.exec('DELETE FROM stems');store.collect();assert(!existsSync(record));
+  assert(verifyStorage(file,root).files>=1);
   writeFileSync(gp,Buffer.alloc(score.length));
+  assert.throws(()=>verifyStorage(file,root),/媒体摘要不匹配/);
   assert.throws(()=>store.read('scores',db.prepare('SELECT * FROM score_bytes').get()),e=>e.status===503);
   writeFileSync(gp,score);
   db.close();

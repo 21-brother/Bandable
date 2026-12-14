@@ -1,19 +1,23 @@
 {
   "name": "riffroom",
-  "version": "0.7.0",
+  "version": "0.18.1",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node frontend.mjs --local",
     "lan": "node frontend.mjs --local --lan",
     "lan:https": "node frontend.mjs --local --lan --https",
-    "test": "node test/band.mjs && node test/chords.mjs && node test/harmony.mjs && node test/transpose.mjs && node test/keys.mjs && node test/augnet.mjs && node test/annotations.mjs && node test/sections.mjs && node test/rooms.mjs && node test/live.mjs && node test/community.mjs && node test/teams.mjs && node test/practice.mjs && node test/gateway.mjs && node test/edition.mjs && node test/release.mjs && node test/storage.mjs",
+    "test": "node test/band.mjs && node test/chords.mjs && node test/harmony.mjs && node test/transpose.mjs && node test/keys.mjs && node test/augnet.mjs && node test/annotations.mjs && node test/sections.mjs && node test/safety.mjs && node test/rooms.mjs && node test/live.mjs && node test/community.mjs && node test/personal.mjs && node test/accounts.mjs && node test/catalog.mjs && node test/works.mjs && node tools/bench-catalog.mjs && node test/teams.mjs && node test/practice.mjs && node test/gateway.mjs && node test/edition.mjs && node test/release.mjs && node test/storage.mjs && node test/support.mjs && node test/instrument.mjs",
     "api": "node api.mjs",
     "frontend": "node frontend.mjs",
+    "preview:fnos": "node frontend.mjs --preview-fnos",
+    "build:library": "node tools/build-library.mjs",
     "build:frontend": "node tools/build-frontend.mjs"
   },
   "dependencies": {
     "@coderline/alphatab": "1.9.0",
-    "lucide": "0.468.0"
+    "lucide": "0.468.0",
+    "opencc-js": "1.4.2",
+    "pinyin-pro": "3.27.0"
   }
 }

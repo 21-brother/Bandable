@@ -1,3 +1,5 @@
+import {readFileSync as loadFixture} from 'node:fs';
+const fixture=loadFixture(new URL('../seed/coast.gp',import.meta.url));
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
@@ -7,7 +9,15 @@ import worker from '../worker/index.mjs';
 
 const site='https://practice.example.org';
 import {createCaptcha} from '../captcha.mjs';
-const server=createBackend({env:{RIFFROOM_ORIGIN:site,RIFFROOM_DB:':memory:'},captcha:createCaptcha({},{generate:()=> '00829'})});
+import {mkdtempSync,rmSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {buildLibrary} from '../tools/build-library.mjs';
+const dir=mkdtempSync(join(tmpdir(),'rr-gateway-')),file=join(dir,'test.sqlite');
+const adminId='b'.repeat(36);
+const server=createBackend({env:{RIFFROOM_ORIGIN:site,RIFFROOM_DB:file,RIFFROOM_SUPER_ADMIN_IDS:adminId},captcha:createCaptcha({},{generate:()=> '00829'})});
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const origin='http://127.0.0.1:'+server.address().port;
@@ -47,7 +57,7 @@ try{
   assert.equal((await post('hub/home',{},{origin:'https://wrong.example.org'})).status,403);
   assert.equal((await post('hub/home',{},{'x-riffroom':''})).status,403);
   assert.equal((await post('hub/home?target=https://another.example')).status,404);
-  const credentials={name:'test',password:randomBytes(12).toString('hex')};
+  const credentials={name:'test',nickname:'乐手甲',password:randomBytes(12).toString('hex')};
   assert.equal((await post('hub/register',credentials)).status,400);
   const image=await (await post('hub/captcha')).json();
   assert.match(image.image,/^data:image\/png;base64,/);
@@ -61,18 +71,29 @@ try{
   const cookie=result.headers.get('set-cookie');
   for(const field of ['Path=/api/v1/hub/','HttpOnly','SameSite=Strict','Secure'])assert(cookie.includes(field));
   const auth={cookie:cookie.split(';')[0]};
-  assert.equal((await (await post('hub/home',{},auth)).json()).me.name,'test');
-  const bytes=new Uint8Array([1,2,3,4,5]);
+  const profile=(await (await post('hub/home',{},auth)).json()).me;
+  assert.match(profile.name,/^乐手甲#\d{6}$/);
+  assert.equal(profile.login,'test');
+  const bytes=new Uint8Array(fixture);
   const upload=await post('hub/upload',bytes,{...auth,'x-score':encodeURIComponent(JSON.stringify({ext:'gp',title:'私有谱'}))});
   const ref=await upload.json();
-  const file=await post('hub/file',ref,auth);
-  assert.deepEqual(new Uint8Array(await file.arrayBuffer()),bytes);
+  const fileResponse=await post('hub/file',ref,auth);
+  assert.deepEqual(new Uint8Array(await fileResponse.arrayBuffer()),bytes);
   const account=(await (await post('hub/home',{},auth)).json()).me.id;
   const {sha256,id}=ref;
   const extra={sha256,ext:'gp',keys:[{start:0,fifths:0,minor:false}],timeline:[{duration:3840,spans:[]}],
     density:[[0,0,0,0]],sections:[{start:0,name:'开场'}]};
   const save=(scope,extra)=>post('hub/extra-save',{...scope,sha256,extra},auth);
   const get=async(scope,h)=> (await post('hub/extra',{sha256,...scope},h)).json();
+  assert.equal((await save({account,title:'个人独奏'},extra)).status,200);
+  const reviews=async()=> (await (await post('hub/cloud',{account},auth)).json()).reviews;
+  const [review]=await reviews();
+  assert.equal(review.title,'个人独奏');
+  assert.equal(review.sha,sha256);
+  assert.equal(review.ext,'gp');
+  assert(!('body' in review)&&!review.catalogId&&review.updated>0);
+  assert.equal((await save({account},null)).status,200);
+  assert.deepEqual(await reviews(),[]);
   assert.equal((await save({account},extra)).status,200);
   assert.equal((await save({account},{...extra,sha256:'a'.repeat(64)})).status,400);
   assert.equal((await get({account},auth)).extra.sections[0].name,'开场');
@@ -82,6 +103,15 @@ try{
   assert.equal((await post('hub/add',{...band,sha256},auth)).status,200);
   assert.equal((await post('hub/extra',{...band,sha256})).status,403);
   assert.equal((await post('hub/file',ref)).status,404);
+  assert.equal((await post('hub/publish',{local:'review',name:'精校歌单',songs:[id]},auth)).status,403);
+  const db=new DatabaseSync(file),token=randomBytes(18).toString('hex');
+  db.prepare('INSERT INTO users VALUES(?,?,?,?)').run(adminId,'验收管理员','fixture',randomBytes(64));
+  db.prepare('INSERT INTO handles VALUES(?,?,?,?,?)').run(adminId,'验收乐手','验收乐手','012345','fixture-ref');
+  db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(createHash('sha256').update(token).digest('hex'),adminId,Date.now()+60000);
+  db.close();
+  const approval=await post('hub/catalog-import',buildLibrary(),{cookie:'riff_session='+token,'x-score':encodeURIComponent(JSON.stringify({preview:false,publish:true,confirmed:true}))});
+  assert.equal(approval.status,200);
+  assert((await reviews())[0].catalogId);
   assert.equal((await post('hub/publish',{local:'review',name:'精校歌单',songs:[id],extras:{[id]:sha256}},auth)).status,200);
   const list=(await (await post('hub/home')).json()).lists[0];
   assert.equal(list.songs[0].reviewed,true);
@@ -95,7 +125,14 @@ try{
   assert.equal((await get(published)).extra.sections[0].name,'开场');
   const copy=await post('hub/file',ref);
   assert.deepEqual(new Uint8Array(await copy.arrayBuffer()),bytes);
-  const room=await (await post('rooms/create',{name:'测试'})).json();
+  const {pass}=await (await post('hub/room-pass',{account},auth)).json();
+  assert(pass);
+  const room=await (await post('rooms/create',{pass,name:'冒名'})).json();
+  assert.equal((await post('rooms/create',{pass})).status,401);
+  const joined=await (await post('rooms/'+room.id+'/join',{name:profile.name})).json();
+  const members=(await (await post('rooms/'+room.id+'/sync',{revision:0},{authorization:'Bearer '+joined.key})).json()).members;
+  assert.equal(members.find(m=>m.host).name,profile.name);
+  assert.match(members.find(m=>!m.host).name,/^访客 · /);
   assert.equal((await post('rooms/'+room.id+'/sync',{revision:0},{authorization:'Bearer '+room.key})).status,200);
   const host={authorization:'Bearer '+room.key};
   const action=(name,body,h)=>post('rooms/'+room.id+'/'+name,body,{...host,...h});
@@ -108,8 +145,21 @@ try{
   const info=await (await post('rooms/info')).json();
   assert.equal(info.publicOrigin,site);
   assert.equal(info.inviteHost,'');
+  const change={account:adminId,version:1,enabled:false};
+  const superAuth={cookie:'riff_session='+token};
+  assert.equal((await post('hub/room-policy',{...change,account},auth)).status,403);
+  assert.equal((await post('hub/room-policy',change,superAuth)).status,200);
+  assert.equal((await post('hub/room-policy',change,superAuth)).status,409);
+  assert.equal((await (await post('hub/home')).json()).roomsEnabled,false);
+  for(const path of ['rooms/create','rooms/info','rooms/'+room.id+'/join','rooms/'+room.id+'/sync','rooms/'+room.id+'/score']){
+    assert.equal((await post(path,{name:'访客'},host)).status,403,path);
+  }
+  assert.equal((await post('hub/room-pass',{account},auth)).status,403);
+  assert.equal((await post('hub/room-policy',{...change,version:2,enabled:true},superAuth)).status,200);
+  assert.equal((await action('sync',{revision:0})).status,404);
+  assert.equal((await post('rooms/create',{name:'访客'})).status,200);
   const logout=await post('hub/logout',{},auth);
   assert.match(logout.headers.get('set-cookie'),/Max-Age=0/);
   assert.equal((await (await post('hub/home',{},auth)).json()).me,null);
   console.log('Discovery only, direct CORS, cookies, clips, binary uploads, rooms and logout passed.');
-}finally{server.close();server.closeAllConnections();}
+}finally{const closed=once(server,'close');server.close();server.closeAllConnections();await closed;rmSync(dir,{recursive:true,force:true});}
