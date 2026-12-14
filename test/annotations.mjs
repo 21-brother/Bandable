@@ -15,6 +15,7 @@ function bar(...names) {
 }
 const source={timeline:[bar('Csus2','C/E','Cmaj9'),bar('Cadd9','G7/B'),bar('Dsus4','D/F#'),
   bar('Esus4','Em7','A7sus4','A7'),bar('Bm7/F#'),bar('F#7/A#','Bm')],inferred:true};
+assert.equal(annotationMap({...source,mixed:true},keys,0,settings).mixed,true);
 const before=structuredClone(source);
 const simplified=annotationMap(source,keys,0,settings);
 const names=m=>m.timeline.flatMap(b=>b.spans.map(s=>s.name));

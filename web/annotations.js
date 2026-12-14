@@ -118,7 +118,7 @@ export function annotationMap(source,sections,shift,options) {
       palette.set(name,hue);
     }
   }
-  return {timeline,palette,unknown,inferred:source.inferred,reviewed:!!source.reviewed};
+  return {timeline,palette,unknown,inferred:source.inferred,mixed:!!source.mixed,reviewed:!!source.reviewed};
 }
 
 // The colour legend lists unique symbols. The practice strip instead keeps

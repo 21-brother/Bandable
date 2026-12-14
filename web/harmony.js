@@ -20,8 +20,22 @@ const models=Array.from({length:12},(_,root)=>forms.map(([quality,...steps])=>{
   const mask=maskOf(pcs);
   // The perfect fifth is optional in extended chords, never the defining alterations.
   const required=pcs.length>=4 ? mask & ~bit(root+7) : mask;
-  return {root,quality,pcs,mask,required,core:maskOf(pcs.slice(0,3))};
-}));
+  const minimum=quality==='' || quality==='m' ? required & ~bit(root+7) : required;
+  return {root,quality,pcs,mask,required,minimum,core:maskOf(pcs.slice(0,3))};
+})).flat();
+
+// There are only 4096 possible pitch-class sets. Cache viable shapes, never
+// the result: timing, bass, voicing and key are different for each occurrence.
+const shapes=[];
+function shapesFor(mask) {
+  return shapes[mask] ??= models.filter(m=>(mask&m.minimum)===m.minimum);
+}
+
+// Track names can identify a sung melody even when the MIDI patch is guitar.
+function harmonyRole(track) {
+  return /vocal|voice|melody|chant|gesang|主唱|人声|旋律|メロディ/i.test(track.name)
+    ? '主音' : role(track);
+}
 
 function readBar(master,staves) {
   const duration=master.calculateDuration();
@@ -35,18 +49,22 @@ function readBar(master,staves) {
         const start=Math.max(0,beat.displayStart);
         const end=Math.min(duration,start+beat.displayDuration);
         if (end<=start) continue;
-        for (const note of beat.notes) {
+        // Only simultaneous, distinct pitch classes form a voicing. Muted
+        // strings and octave doublings do not turn a bass line into chords.
+        const played=beat.notes.filter(n=>!n.isDead && !n.isPercussion && Number.isInteger(n.realValue) && n.realValue>=0);
+        const voicing=played.reduce((m,n)=>m|bit(n.realValue),0);
+        const chord=(voicing & (voicing-1))!==0;
+        for (const note of played) {
           const pitch=note.realValue;
-          if (note.isDead || note.isPercussion || !Number.isInteger(pitch) || pitch<0) continue;
           notes.push({start,end,pitch,pc:pitch%12,kind,upper,attack:!note.isTieDestination,
-            chord:beat.notes.length>=2});
+            chord,voicing});
         }
       }
     }
   }
   notes.sort((a,b)=>a.start-b.start || a.pitch-b.pitch);
   const hasLower=notes.some(n=>!n.upper);
-  const backing=notes.some(n=>n.kind==='和弦' || n.kind==='键盘' || (n.chord && n.kind!=='主音'));
+  const backing=notes.some(n=>n.chord && !n.upper && n.kind!=='主音');
   for (const n of notes) {
     // A solo instrument carries the whole harmony when there is no accompaniment.
     let weight=1;
@@ -54,6 +72,7 @@ function readBar(master,staves) {
     else if (n.kind==='主音' && backing) weight=.18;
     else if (n.kind==='和弦') weight=1.35;
     else if (n.kind==='贝斯') weight=1.15;
+    else if (backing && !n.chord) weight=.34;
     if (n.start%pulse===0) weight*=1.18;
     if (!n.chord && n.start%pulse && n.end-n.start<=pulse/2) weight*=.72;
     n.weight=weight;
@@ -95,6 +114,9 @@ function tonality(bars) {
 
 function evidence(bar,start,end) {
   const weights=new Float64Array(12);
+  // Keep pitches played together separate from the union of a whole phrase.
+  const voicings=new Map();
+  let bassOnly=true;
   let total=0,bass=null,low=Infinity,mask=0,simultaneous=0,attacks=0;
   let strongestBass=0,firstAttack=Infinity,stable=0,emphasis=0,until=start;
   let lastBassOnset=-1,bassMotion=0,firstBass=null,backing=0;
@@ -104,13 +126,17 @@ function evidence(bar,start,end) {
     if (span<=0) continue;
     if (n.start>until && (until===start || n.start-until>=bar.pulse/2)) return null;
     until=Math.max(until,n.end);
+    if (n.kind!=='贝斯' || n.chord) bassOnly=false;
     const value=n.weight*span;
     weights[n.pc]+=value;
     total+=value;
     low=Math.min(low,n.pitch);
     mask|=bit(n.pc);
     if (!n.upper && n.kind!=='主音') backing|=bit(n.pc);
-    if (n.chord && n.weight>=.5) simultaneous|=bit(n.pc);
+    if (n.chord && n.weight>=.5) {
+      simultaneous|=bit(n.pc);
+      voicings.set(n.voicing,(voicings.get(n.voicing)||0)+value);
+    }
     if (n.weight>=1 && (n.chord || span>=bar.pulse || n.start%bar.pulse===0)) emphasis|=bit(n.pc);
     if (n.attack && n.start>=start) attacks++;
     const onset=Math.max(n.start,start);
@@ -135,59 +161,68 @@ function evidence(bar,start,end) {
   }
   if (until<end && total) return null;
   const bassNote=bass && (bass.kind==='贝斯' || bass.chord || bass.pitch===low) ? bass.pc : null;
-  return {weights,total,mask,simultaneous,attacks,stable,emphasis,bassMotion,backing,bass:bassNote};
+  return {bassOnly,voicings,weights,total,mask,simultaneous,attacks,stable,emphasis,bassMotion,backing,bass:bassNote};
+}
+
+function fitChord(model,data,bar) {
+  const {root,pcs,quality,required,core}=model;
+  const {weights,total,mask,simultaneous,attacks,bass,stable,emphasis,backing,voicings}=data;
+  const incomplete=(mask&required)!==required;
+  if (incomplete && !(root===bass && attacks>=4 && weights[root]>=total*.38)) return null;
+  let matched=0;
+  for (const pc of pcs) matched+=weights[pc];
+  const coverage=matched/total;
+  if (coverage<.67 || (quality==='5' && coverage<.78)) return null;
+  if (quality==='5' && bass!==root && !simultaneous) return null;
+  let fit=3.4*(coverage-.62);
+  // Reward a complete accompaniment pattern even under a different melody.
+  if (pcs.length===3 && core===backing && mask!==backing) fit+=.3;
+  // A player sounding this shape is stronger evidence than an accidental
+  // match assembled from unrelated attacks. Scale the bonus by its duration and weight.
+  const voiced=voicings.get(model.mask);
+  if (voiced) fit+=.2+.8*voiced/total;
+  if (incomplete) fit-=.28;
+  if (quality==='5') fit-=.10;
+  if (quality.startsWith('sus')) fit-=.07;
+  if (pcs.length>=4) {
+    if (model.mask===mask) fit+=.36;
+    if (!simultaneous && pcs.length>4 && !stable) return null;
+    if (!(mask&bit(root+7)) && (model.mask&bit(root+7))) {
+      if (!simultaneous && quality.includes('add')) return null;
+      fit-=.11;
+    }
+    // Extensions need more evidence than a short melodic passing tone.
+    for (const pc of pcs.slice(3)) {
+      if ((backing&core)===core && !(backing&bit(pc))) fit-=.85;
+      else if (simultaneous&bit(pc)) fit-=.2;
+      else fit-=(emphasis&bit(pc)) ? .55 : .8;
+      if (weights[pc]<total*.09) fit-=.2;
+    }
+  }
+  if ((model.mask&bar.scale)===model.mask) fit+=.065;
+  if (root===bar.tonic) fit+=.02;
+  const inversion=bass!==null && bass!==root && (model.mask&bit(bass)) && (stable&bit(bass) || weights[bass]>=total*.18);
+  if (root===bass) fit+=.28;
+  else if (inversion && !stable) fit+=.085;
+  else if (!inversion) fit-=.13;
+  const name=bar.names[root]+quality+(inversion?'/'+bar.names[bass]:'');
+  return {name,fit};
 }
 
 function candidates(bar,start,end) {
   const data=evidence(bar,start,end);
   if (!data) return [];
-  const {weights,total,mask,simultaneous,attacks,bass,stable,emphasis,bassMotion,backing}=data;
-  const result=[];
+  // Single bass notes can suggest several different harmonizations. Abstain
+  // unless a second part or a bass chord supplies independent evidence.
+  if (!data.total || data.bassOnly) return [{root:-1,name:null,value:0}];
+
   const length=(end-start)/quarter;
-  if (total) for (let root=0;root<12;root++) {
-    if (!weights[root]) continue;
-    for (const model of models[root]) {
-      const {pcs,quality,required,core}=model;
-      const incomplete=(mask&required)!==required;
-      if (incomplete && !(pcs.length===3 && (quality==='' || quality==='m') &&
-          root===bass && weights[pcs[1]] && attacks>=4 && weights[root]>=total*.38)) continue;
-      let matched=0;
-      for (const pc of pcs) matched+=weights[pc];
-      const coverage=matched/total;
-      if (coverage<.67 || (quality==='5' && coverage<.9)) continue;
-      if (quality==='5' && bass!==root && !simultaneous) continue;
-      let fit=3.4*(coverage-.62);
-      // Reward a complete accompaniment pattern even under a different melody.
-      if (pcs.length===3 && core===backing && mask!==backing) fit+=.3;
-      if (incomplete) fit-=.28;
-      if (quality==='5') fit-=.18;
-      if (quality.startsWith('sus')) fit-=.07;
-      if (pcs.length>=4) {
-        if (!simultaneous && pcs.length>4 && !stable) continue;
-        if (!(mask&bit(root+7)) && (model.mask&bit(root+7))) {
-          if (!simultaneous && quality.includes('add')) continue;
-          fit-=.11;
-        }
-        // Extensions need more evidence than a short melodic passing tone.
-        for (const pc of pcs.slice(3)) {
-          if ((backing&core)===core && !(backing&bit(pc))) fit-=.56;
-          else if (simultaneous&bit(pc)) fit-=.14;
-          else fit-=(emphasis&bit(pc)) ? .47 : .72;
-          if (weights[pc]<total*.09) fit-=.2;
-        }
-      }
-      if ((model.mask&bar.scale)===model.mask) fit+=.065;
-      if (root===bar.tonic) fit+=.02;
-      const inversion=bass!==null && bass!==root && (model.mask&bit(bass)) && (stable&bit(bass) || weights[bass]>=total*.18);
-      if (root===bass) fit+=.16;
-      else if (inversion && !stable) fit+=.085;
-      else if (!inversion) fit-=.13;
-      const name=bar.names[root]+quality+(inversion?'/'+bar.names[bass]:'');
-      result.push({root,name,value:length*fit-.62*Math.min(length,bassMotion/quarter)});
-    }
+  const motionCost=.62*Math.min(length,data.bassMotion/quarter);
+  const result=[{root:-1,name:null,value:-1.1-.42*length}];
+  for (const model of shapesFor(data.mask)) {
+    const chord=fitChord(model,data,bar);
+    if (chord) result.push({root:model.root,name:chord.name,value:length*chord.fit-motionCost});
   }
-  // Silence and insufficient evidence are valid outcomes.
-  result.push({root:-1,name:null,value:total ? -1.1-.42*length : 0});
   return result.sort((a,b)=>b.value-a.value).slice(0,5);
 }
 
@@ -214,17 +249,46 @@ function boundaries(bar) {
   return [...times].sort((a,b)=>a-b);
 }
 
+// A single solo measure between identical symbols can still be on the same
+// pedal. Require a repeated, prominent root in one melodic line. A new voicing,
+// a separate bass part, silence or a different arpeggio must be evaluated.
+function soloPedal(notes,name) {
+  const root=/^[A-G][b#]?/.exec(name)?.[0];
+  const pc=Math.max(sharp.indexOf(root),flat.indexOf(root));
+  if (pc<0 || notes[0]?.pc!==pc || notes[0].start!==0) return false;
+  let until=0,hits=0,weight=0,total=0;
+  for (const note of notes) {
+    if (note.start<until || note.kind==='贝斯') return false;
+    until=note.end;
+    total+=note.end-note.start;
+    if (note.pc===pc) {
+      weight+=note.end-note.start;
+      if (note.attack) hits++;
+    }
+  }
+  return hits>=2 && weight>=total/3;
+}
+
 // Segmental Viterbi search. Each edge chooses both a chord and its duration.
 // Retain alternative endings across bar lines, then backtrack only once.
-export function inferHarmony(score) {
+export function inferHarmony(score,windows) {
   const staves=score.tracks.flatMap(track=>track.staves.filter(s=>!s.isPercussion)
-    .map(staff=>({staff,kind:role(track),upper:track.staves.length>1 && staff.index===0})));
+    .map(staff=>({staff,kind:harmonyRole(track),upper:track.staves.length>1 && staff.index===0})));
   const bars=score.masterBars.map(master=>readBar(master,staves));
   tonality(bars);
   const timeline=bars.map(({duration})=>({duration,spans:[]}));
   let prior=[{score:0,name:null,root:-1}];
   for (const [index,bar] of bars.entries()) {
-    const times=boundaries(bar);
+    // Keep the full pitch context for tonality, but search only unmarked time.
+    // A written boundary also breaks transitions to the next predicted passage.
+    const {gap=bar.duration,hold}=windows?.[index] ?? {};
+    if (!gap || (hold && soloPedal(bar.notes,hold))) {
+      if (gap) timeline[index].spans.push({start:0,end:gap,name:hold});
+      prior=[{score:prior[0].score,name:null,root:-1,prev:prior[0]}];
+      continue;
+    }
+    const times=boundaries(bar).filter(t=>t<gap);
+    times.push(gap);
     const paths=[prior];
     for (let j=1;j<times.length;j++) {
       const best=new Map();
@@ -243,6 +307,7 @@ export function inferHarmony(score) {
       paths.push([...best.values()].sort((a,b)=>b.score-a.score).slice(0,8));
     }
     prior=paths.at(-1);
+    if (gap<bar.duration) prior=[{score:prior[0].score,name:null,root:-1,prev:prior[0]}];
   }
   for (let p=prior[0];p?.prev;p=p.prev) {
     if (!p.name) continue;

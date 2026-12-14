@@ -23,8 +23,26 @@ const changed=chordMap(coast);
 assert.deepEqual(changed.timeline[0].spans,[
   {start:0,end:1920,name:'Am'}, {start:1920,end:3840,name:'G/B'}
 ]);
-assert.equal(changed.timeline[1].spans[0].name,'G/B');
+// The guitar plays F-A-C with F in the bass. The preceding G/B ends at
+// the bar line, and a performance direction does not suppress analysis.
+assert.deepEqual(changed.timeline[1].spans,[{start:0,end:3840,name:'F'}]);
+assert.equal(changed.mixed,true);
 assert.deepEqual(changed.timeline[2].spans,[]);
+// A single late diagram must not blank the intro or freeze the outro.
+const sparse=load('coast');
+for (const bar of sparse.tracks[1].staves[0].bars) bar.voices[0].beats[0].text=null;
+const beats=sparse.tracks[1].staves[0].bars[2].voices[0].beats;
+Object.defineProperty(beats[3],'chord',{value:{name:'Cmaj7'}});
+const partial=chordMap(sparse);
+assert.equal(partial.inferred,true);
+assert.equal(partial.mixed,true);
+assert.deepEqual(partial.timeline.map(b=>b.spans.map(s=>s.name).join(',')),['Am','F','C,Cmaj7','G','Am','F','G','Am']);
+assert.deepEqual(partial.timeline[2].spans,[
+  {start:0,end:beats[3].displayStart,name:'C'},
+  {start:beats[3].displayStart,end:3840,name:'Cmaj7'}
+]);
+assert.deepEqual(chordMap(sparse,2).timeline.map(b=>b.spans[0].name),['Bm','G','D','A','Bm','G','A','Bm']);
+
 coast.tracks=[coast.tracks[3]];
 assert.equal(chordMap(coast).palette.size,0);
 

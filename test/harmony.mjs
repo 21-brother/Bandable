@@ -53,6 +53,46 @@ assert.deepEqual(analyze([guitar([[0,960,48,52,55],[1920,1920,43,47,50]])]),
 assert.deepEqual(analyze([guitar([[0,3840,48,52,55]]),track('Bass',33,[[[0,3840,40]]]),
   track('Keyboard',0,[[[0,3840,60,64,67,71]]]),track('Lead',27,[[[0,960,74],[960,960,76],[1920,960,77],[2880,960,79]]])]),
   [[[0,3840,'Cmaj7/E']]]);
+// A walking bass line (even doubled in octaves) does not spell a block chord.
+const walking=[[0,960,33],[960,960,31],[1920,960,29],[2880,960,28]];
+const bass=track('Bass',33,[walking,walking.map(([t,d,p])=>[t,d,p,p+12]),[[0,3840,36,40,43]]]);
+assert.deepEqual(analyze([bass]),[[],[],[[0,3840,'C']]]);
+const drums=track('Percussion',0,[walking]);
+drums.staves[0].isPercussion=true;
+assert.deepEqual(analyze([track('Bas',33,[walking]),drums]),[[]]);
+
+// Sustained vocals must not turn a guitar triad into an extension. When the
+// player actually sounds the extension, retain it even under a different melody.
+const vocal=track('Vocal',25,[[[0,1920,71],[1920,1920,74]]]);
+assert.deepEqual(analyze([guitar([[0,3840,48,52,55]]),vocal]),[[[0,3840,'C']]]);
+assert.deepEqual(analyze([guitar([[0,1920,48,52,55,58],[1920,1920,41,45,48,52,55]]),vocal]),
+  [[[0,1920,'C7'],[1920,3840,'Fmaj9']]]);
+const muted=guitar([[0,3840,48,52,55,58]]);
+muted.staves[0].bars[0].voices[0].beats[0].notes.at(-1).isDead=true;
+assert.deepEqual(analyze([muted]),[[[0,3840,'C']]]);
+
+// One chord diagram in a long passage. Do not split a genuine pedal,
+// carry the symbol across silence, or lose the following half-bar change.
+const rhythm=track('Rhythm',25,[
+  ...Array.from({length:12},()=>[[0,3840,48,52,55]]),[],
+  [[0,1920,41,45,48],[1920,1920,43,47,50]],[[0,3840,45,48,52]]
+]);
+const firstBeat=i=>rhythm.staves[0].bars[i].voices[0].beats[0];
+firstBeat(0).chord={name:'C'};
+const held=analyze([rhythm]);
+assert.deepEqual(held.slice(0,12),Array(12).fill([[0,3840,'C']]));
+assert.deepEqual(held.slice(12),[[],[[0,1920,'F'],[1920,3840,'G']],[[0,3840,'Am']]]);
+firstBeat(1).text='N.C.';
+firstBeat(4).text='C';
+assert.deepEqual(analyze([rhythm]).slice(0,5),[held[0],[],[],[],held[4]]);
+
+const solo=track('Lead Guitar',27,[
+  [[0,3840,43,50]],[[0,960,55],[960,960,58],[1920,960,55],[2880,960,52]],
+  [[0,3840,43,50]],[[0,3840,48,52,55]],[[0,3840,43,50]],[],[[0,3840,43,50]]
+]);
+for (const i of [0,2,4,6]) solo.staves[0].bars[i].voices[0].beats[0].text='G5';
+assert.deepEqual(analyze([solo]).map(bar=>bar.map(s=>s[2])),[['G5'],['G5'],['G5'],['C'],['G5'],[],['G5']]);
+
 const score=a.importer.ScoreLoader.loadScoreFromBytes(readFileSync(new URL('../seed/coast.gp',import.meta.url)));
 for (const bar of score.tracks[1].staves[0].bars) bar.voices[0].beats[0].text=null;
 const result=chordMap(score);

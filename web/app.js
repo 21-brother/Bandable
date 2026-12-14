@@ -1207,7 +1207,7 @@ function showProgression(legend) {
   list.className='chord-run';
   list.setAttribute('role','group');
   list.setAttribute('aria-label','按演奏顺序跳转和弦');
-  legend.replaceChildren(unknown?'调性未确定，显示名称':inferred?'简化走向（推测）':'简化走向',list);
+  legend.replaceChildren(unknown?'调性未确定，显示名称':band.overlay.mixed?'简化走向（原谱＋推测）':inferred?'简化走向（推测）':'简化走向',list);
   const runs=progression(timeline,band.keys);
   const byBar=timeline.map(()=>[]);
   for (const run of runs) {
