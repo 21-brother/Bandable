@@ -295,7 +295,7 @@ export function createWorkspace({app,loadBand,support,button,run,open,home,refre
     el('band-count').textContent=q?rows.childElementCount+' / '+shown.length:shown.length;
     el('space-search').parentElement.hidden=!shown.length;
     if(ordered&&!shown.length)empty(rows,'list-music','排练单还是空的',b.mine?'在全部曲谱中点击每首歌旁的列表加号。':'请队长添加本次排练曲目。','查看全部曲谱',()=>switchSongs(false));
-    else if(!b.songs.length)empty(rows,'music','添加第一份乐队曲谱',home().roomsEnabled===false?'队友可以在谱上标注。':'队友可以在谱上标注，也可以一起进入排练室。','选择曲谱',pick);
+    else if(!b.songs.length)empty(rows,'music','添加第一份乐队曲谱',(home().roomsAllowed??home().roomsEnabled)===false?'队友可以在谱上标注。':'队友可以在谱上标注，也可以一起进入排练室。','选择曲谱',pick);
     else if(!rows.childElementCount)empty(rows,'search','没有匹配的曲谱','试试其他曲名、作者或格式。','清空搜索',()=>{el('space-search').value='';drawSongs();});
     lucide.createIcons();
   }
@@ -311,7 +311,7 @@ export function createWorkspace({app,loadBand,support,button,run,open,home,refre
     el('space-summary').textContent=b?b.people.length+' 位成员　·　'+(b.songs?.length??b.songCount)+' 首曲谱　·　仅队内可见':
       me?'创建一支乐队，或用队友发来的邀请码加入。':'登录后即可组建乐队，或用邀请码加入已有乐队。';
     drawBandSwitch(bands);
-    el('band-rehearse').hidden=!b||home().roomsEnabled===false;
+    el('band-rehearse').hidden=!b||(home().roomsAllowed??home().roomsEnabled)===false;
     el('band-rehearse').disabled=!b?.songs?.some(s=>base(s).ext!=='pdf');
     el('band-rehearse').title=el('band-rehearse').disabled?'先添加一份可排练的曲谱':'从乐队曲谱中选择排练曲目';
     const people=el('people');

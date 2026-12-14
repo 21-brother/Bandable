@@ -56,11 +56,23 @@ def run(arch):
                 auth,cookie=client('/hub/login',dict(name='test',password=password))
                 h={'Cookie':cookie.split(';')[0]}
                 if not i:
-                    data=Path('dist/library/Riffroom-Library.riffpack').read_bytes()
+                    pack=json.loads(Path('dist/library/Riffroom-Library.riffpack').read_bytes())
+                    next(item for item in pack['items'] if item['id']=='train')['difficulty']=0
+                    data=json.dumps(pack).encode()
                     headers={**h,'X-Score':json.dumps(dict(preview=False,publish=True,confirmed=True))}
                     result=client('/hub/catalog-import',data,headers)[0]
-                    assert result['added']==9 and result['published']==8
+                    assert result['added']==9 and result['published']==8 and result['autoRated']>=1
+                    assert client('/hub/catalog',{'id':'train'})[0]['items'][0]['difficulty'] in range(1,6)
                     assert client('/hub/catalog-import',data,headers)[0]['skipped']==9
+                    row=client('/hub/catalog-admin',{'id':'train'},h)[0]['items'][0]
+                    assert row['rating']['mode']=='auto'
+                    task=client('/hub/catalog-regrade',dict(account='a'*36,scope='selected',items=[dict(id='train',revision=row['revision'])]),h)[0]
+                    assert task['total']==1
+                    for _ in range(70):
+                        if not task['running']:break
+                        time.sleep(.1)
+                        task=client('/hub/catalog-rating-status',{},h)[0]
+                    assert task['done']==1 and task['failed']==0
                     band=client('/hub/create',{'name':'My Band'},h)[0]['id']
                     client('/hub/add',{'band':band,'id':'train'},h)
                     client('/hub/setlist',{'band':band,'previous':[],'songs':['train']},h)

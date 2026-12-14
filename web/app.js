@@ -1,3 +1,4 @@
+import {loadOriginal,GtpError} from '../gtp.mjs';
 import {toneChoices,originalTone,separateChannels,applyTones,readTones} from './tones.js';
 import {validateExtra,fingerprint,localExtra,scoreAnalysis,validateReview,EditionError} from './edition.js';
 import {countPlan,drums} from './timing.js';
@@ -249,7 +250,7 @@ function reviewRows(uploads){
 }
 function matchOriginal(song){
   const input=document.createElement('input');
-  input.type='file';input.accept='.gp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl';
+  input.type='file';input.accept='.gp,.gtp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl';
   input.onchange=async()=>{
     const file=input.files[0];
     if(!file)return;
@@ -276,7 +277,7 @@ async function reviewAction(song,remove){
   }catch(e){message(e.message);}
 }
 let session = 0;
-const formats = ['gp','gp3','gp4','gp5','gpx','mxl','xml','musicxml','pdf'];
+const formats = ['gp','gtp','gp3','gp4','gp5','gpx','mxl','xml','musicxml','pdf'];
 const database = new Promise((resolve,reject) => {
   const request = indexedDB.open('riffroom-library',1);
   request.onupgradeneeded = () => request.result.createObjectStore('scores',{keyPath:'id'});
@@ -479,7 +480,8 @@ function render() {
       if(chart!=='latest')by.textContent+=' · '+(song[chart]??0)+(chart==='favorites'?' 收藏':' 次打开');
     }
     if(song.unavailable){row.classList.add('withdrawn');name.disabled=true;by.textContent+=' · 回收站，暂不可用';}
-    else if(song.state==='draft')by.textContent+=' · 已下架';
+    else if(song.state==='unlisted')by.textContent+=' · 已下架';
+    else if(song.state==='draft')by.textContent+=' · 未公开';
     by.prepend(difficultyBadge(song));
     label.append(by);
     const tags=[...new Set([...(song.tags||'').split(/[,，、;；]/).map(s=>s.trim()).filter(Boolean)])];
@@ -549,7 +551,7 @@ function render() {
       actions.append(button('file-json','下载精校 JSON',()=>reviewAction(song,false)),
         button('book-x','删除个人精校',()=>reviewAction(song,true)));
     }
-    const format = song.ext.startsWith('gp') ? 'Guitar Pro' : song.ext.toUpperCase();
+    const format = (song.ext.startsWith('gp')||song.ext==='gtp') ? 'Guitar Pro' : song.ext.toUpperCase();
     const instrument=textSpan(song.instrument || '—');
     const kind=({'乐队合奏':'audio-lines','木吉他':'guitar','电吉他':'guitar','钢琴':'piano','文档':'file-text'})[song.instrument];
     if(kind) {
@@ -780,7 +782,7 @@ function chooseTrack(index) {
 function renderArrangement(score) {
   const index = Number(el('track').value);
   const previous = api.score ? api.settings.display.staveProfile : band.initialView;
-  if (!score) score=alphaTab.importer.ScoreLoader.loadScoreFromBytes(band.bytes);
+  if (!score) score=parseScore(band.bytes);
   if (band.levels.some(level=>level!==2)) arrange(score,band.levels,api.settings);
   const warnings=transposeScore(score,band.shift,options.maxFret,band.setups);
   hideNativeLabels(score);
@@ -1207,7 +1209,7 @@ function analyseKeys(score) {
   owner.cancelKeys=cancel;
   try {
     // Always encode the original score, even if enabled mid-practice.
-    const features=keyFeatures(score ?? alphaTab.importer.ScoreLoader.loadScoreFromBytes(owner.bytes),owner.keys);
+    const features=keyFeatures(score ?? parseScore(owner.bytes),owner.keys);
     if (!features) { cancel(); return renderKeys(); }
     worker=new Worker(new URL('./key-worker.js',import.meta.url),{type:'module'});
     worker.onmessage=e=>finish(e.data.predictions);
@@ -1474,7 +1476,7 @@ function loadAnalysis(score,review){
   }else analyseKeys(score);
 }
 async function prepareFile(bytes,file,fromRoom=false){
-  const score=parseScore(bytes);
+  const score=parseScore(bytes,file.ext);
   const sha256=await fileKey(file.blob,bytes);
   let ref,scope,extra,editable=false,guestCopy=false;
   if(fromRoom){
@@ -1666,8 +1668,8 @@ function mountScore(score,bytes,config,review,context) {
   instance.error.on(()=>{ if(api===instance) message('谱面或播放资源加载失败，请尝试重新打开。'); });
   renderArrangement(score);
 }
-function parseScore(bytes) {
-  const score=alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes);
+function parseScore(bytes,ext) {
+  const score=loadOriginal(bytes,alphaTab,ext);
   if (!score.tracks.length || !score.masterBars.length) throw new Error('曲谱中没有可播放的声部');
   return score;
 }
@@ -1727,7 +1729,7 @@ async function show(song,fromRoom=false,prepared=null,sourceBytes=null) {
   } catch (err) {
     if (token!==session) return;
     closeReader();
-    if(err instanceof EditionError)return message(err.message);
+    if(err instanceof EditionError||err instanceof GtpError)return message(err.message);
     message(song.blob?'曲谱无法解析，请检查文件格式和内容。':'曲谱加载失败，请检查网络或重新选择乐谱。');
   }
 }
@@ -1744,7 +1746,7 @@ let fileSelection=0;
 async function openFile(file) {
   if (!file) return;
   const ext = file.name.split('.').pop().toLowerCase();
-  if (!formats.includes(ext)) return message('支持 Guitar Pro、MusicXML、MXL和 PDF。MuseScore 谱请先导出为 MusicXML。');
+  if (!formats.includes(ext)) return message('支持 Guitar Pro（含 .gtp）、MusicXML、MXL 和 PDF。MuseScore 谱请先导出为 MusicXML。');
   const selection=++fileSelection,token=session;
   const bytes=new Uint8Array(await file.arrayBuffer());
   const id='local:'+await fileKey(file,bytes);
@@ -1793,7 +1795,7 @@ el('export-band').onclick=()=>{
   el('download-box').close();
   try {
     // Rebuild from the source so display-only TAB and mute settings stay local.
-    const score=alphaTab.importer.ScoreLoader.loadScoreFromBytes(band.bytes);
+    const score=parseScore(band.bytes);
     arrange(score,band.levels,new alphaTab.Settings());
     if (transposeScore(score,band.shift,options.maxFret,band.setups).size) {
       message('部分音符没有可导出的弦位，请缩小变调幅度或还原后导出。');
@@ -1861,7 +1863,7 @@ el('notation').onclick=event=>{
 };
 el('credits').onclick=()=>el('about').showModal();
 const community=createCommunity({
-  setRoomsEnabled:enabled=>rehearsal.setEnabled(enabled),
+  setRoomsEnabled:(enabled,staffOnly)=>rehearsal.setEnabled(enabled,staffOnly),
   setListPicks(rows){
     if(JSON.stringify(listPicks)===JSON.stringify(rows))return;
     listPicks=rows;render();

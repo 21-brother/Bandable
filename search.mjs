@@ -94,7 +94,8 @@ export function catalogSearch({db,one,all,transaction,check,label,meta,works}){
     const missing="(c.author='待补充' OR c.source IN ('手动导入','待补充') OR c.difficulty=0 OR trim(c.tags)='')";
     let sort='c.priority';
     if(admin){
-      const states={live:'c.active=1',draft:'c.active=0 AND v.trashed=0',trash:'v.trashed=1',missing};
+      const states={live:'c.active=1',draft:'c.active=0 AND v.trashed=0 AND v.ever_live=0',
+        unlisted:'c.active=0 AND v.trashed=0 AND v.ever_live=1',trash:'v.trashed=1',missing};
       const sorts={title:'c.title COLLATE NOCASE',hard:'c.difficulty DESC',easy:'c.difficulty=0,c.difficulty',source:'c.source COLLATE NOCASE'};
       if(d.state){check(Object.hasOwn(states,d.state));filters.push(states[d.state]);}
       if(d.sort){check(Object.hasOwn(sorts,d.sort));sort=sorts[d.sort];}
@@ -103,8 +104,13 @@ export function catalogSearch({db,one,all,transaction,check,label,meta,works}){
         check(Number.isInteger(d.difficulty)&&d.difficulty>=0&&d.difficulty<=5);
         filters.push('c.difficulty=?');args.push(d.difficulty);
       }
+      if(d.rating){
+        check(['auto','manual','legacy','failed'].includes(d.rating));
+        if(d.rating==='failed')filters.push('c.id IN (SELECT song FROM catalog_rating WHERE failed=1)');
+        else{filters.push("c.ext!='pdf' AND c.id IN (SELECT song FROM catalog_rating WHERE mode=?)");args.push(d.rating);}
+      }
       if(d.format){
-        const formats={gp:"c.ext LIKE 'gp%'",xml:"c.ext IN ('musicxml','xml','mxl')",pdf:"c.ext='pdf'"};
+        const formats={gp:"(c.ext LIKE 'gp%' OR c.ext='gtp')",xml:"c.ext IN ('musicxml','xml','mxl')",pdf:"c.ext='pdf'"};
         check(Object.hasOwn(formats,d.format));filters.push(formats[d.format]);
       }
     }
@@ -157,7 +163,8 @@ export function catalogSearch({db,one,all,transaction,check,label,meta,works}){
     const result={items:grouped||admin||d.workId||d.artistId?works.enrich(items,admin):items,total};
     if(admin&&d.stats===true){
       result.stats=one('SELECT count(*) AS total,count(*) FILTER(WHERE active=1) AS live,'+
-        'count(*) FILTER(WHERE active=0 AND v.trashed=0) AS draft,count(*) FILTER(WHERE v.trashed=1) AS trash,count(*) FILTER(WHERE '+missing+') AS missing FROM catalog c JOIN catalog_detail v ON v.song=c.id');
+        'count(*) FILTER(WHERE active=0 AND v.trashed=0 AND v.ever_live=0) AS draft,'+
+        'count(*) FILTER(WHERE active=0 AND v.trashed=0 AND v.ever_live=1) AS unlisted,count(*) FILTER(WHERE v.trashed=1) AS trash,count(*) FILTER(WHERE '+missing+') AS missing FROM catalog c JOIN catalog_detail v ON v.song=c.id');
     }
     if(d.facets){
       const {writes,dataVersion}=changes.get();

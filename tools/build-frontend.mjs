@@ -21,6 +21,8 @@ const copy=(file,target)=>{
   cpSync(resolve(root,file),target,{recursive:true});
 };
 copy('sidecar.mjs',resolve(out,'sidecar.mjs'));
+copy('gtp.mjs',resolve(out,'gtp.mjs'));
+copy('grade.mjs',resolve(out,'grade.mjs'));
 copy('web/index.html',resolve(out,'lan.html'));
 for(const entry of readdirSync(resolve(root,'web'),{withFileTypes:true})){
   if(entry.isFile()&&(/\.(js|html|css)$/.test(entry.name)||['augnet-key.bin','AugmentedNet-LICENSE.txt'].includes(entry.name)))

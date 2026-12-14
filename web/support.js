@@ -1,7 +1,7 @@
 const el=id=>document.getElementById(id);
 const node=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text});
 const labels={'score-error':'曲谱错误',violation:'举报违规',other:'其他反馈',submission:'曲谱投稿',score:'曲谱',event:'接口日志',history:'曲库变更',success:'成功',failed:'失败',withdrawn:'已撤回',rejected:'已驳回',ticket:'反馈与举报',user:'用户',list:'公开歌单',post:'招募',feedback:'意见反馈',log:'操作日志',
-  active:'正常',banned:'已封禁',approved:'已通过',hidden:'已下架',pending:'待处理',resolved:'已处理',dismissed:'已驳回'};
+  draft:'未上架',trash:'回收站',active:'正常',banned:'已封禁',approved:'已通过',hidden:'已下架',pending:'待处理',resolved:'已处理',dismissed:'已驳回'};
 const date=at=>new Date(at).toLocaleString('zh-CN',{hour12:false});
 // This is a per-tab display preference. The server remains the authority on permissions.
 export function createViewMode(){
@@ -165,7 +165,9 @@ export function createSupport({app,view,redraw,home,login,button,open,run,refres
   roomPolicy.onclick=run(async()=>{
     const state=home(),enabled=state.roomsEnabled===false;
     if(!Number.isSafeInteger(state.roomVersion))throw Error('请先升级后端以管理排练室');
-    if(!confirm(enabled?'开放排练室？访客及登录用户都能创建和加入房间。':'关闭排练室？所有房间将立即解散，房间内的临时录音将被清除。个人练习、乐队曲库和已保存录音不受影响。'))return;
+    const closing=state.roomsAllowed===undefined?'关闭排练室？所有房间将立即解散，房间内的临时录音将被清除。':
+      '将排练室设为仅管理员可用？普通用户和访客会退出，未保存的房间录音将随他们移除。有管理员的房间会保留，必要时自动移交房主。';
+    if(!confirm(enabled?'向所有人开放排练室？访客及登录用户都能创建和加入房间。':closing))return;
     await request('room-policy',{account:user,enabled,version:state.roomVersion});
     await refresh();
   });
@@ -193,7 +195,7 @@ export function createSupport({app,view,redraw,home,login,button,open,run,refres
   function card(row){
     const item=node('article',''),buttons=node('div','');
     item.dataset.state=row.state;
-    const badge=node('span',labels[row.state]||row.state);badge.className='audit-status';
+    const badge=node('span',kind==='score'&&row.state==='approved'?'已上架':labels[row.state]||row.state);badge.className='audit-status';
     item.append(badge,node('strong',row.name),node('small',[row.author,labels[row.kind],row.updated&&date(row.updated)].filter(Boolean).join(' · ')),
       node('p',kind==='submission'?['投稿人 '+row.submitter,row.instrument,row.ext.toUpperCase(),row.difficulty?'难度 '+row.difficulty:'',row.tags].filter(Boolean).join(' · '):row.detail||row.id));
     if(row.reply)item.append(node('p',row.reply));
@@ -299,8 +301,8 @@ export function createSupport({app,view,redraw,home,login,button,open,run,refres
     roomPolicy.disabled=!Number.isSafeInteger(home().roomVersion);
     el('signup-manage').disabled=!home().registration;
     roomPolicy.setAttribute('aria-pressed',String(home().roomsEnabled!==false));
-    roomPolicy.querySelector('span').textContent=home().roomsEnabled===false?'已关闭':'已开放';
-    roomPolicy.title=home().roomsEnabled===false?'点击开放排练室':'点击关闭排练室';
+    roomPolicy.querySelector('span').textContent=home().roomsEnabled===false?(home().roomsAllowed?'仅管理员':'已关闭'):'已开放';
+    roomPolicy.title=home().roomsEnabled===false?'向所有人开放排练室':'关闭普通用户和访客的排练室入口';
     nav.querySelector('[data-kind="list"]').hidden=root;
     if(!root||user!==me?.id){panelQuota.close();gate.close();}
     el('account-role').classList.toggle('is-admin',admin);

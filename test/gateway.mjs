@@ -16,8 +16,8 @@ import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {buildLibrary} from '../tools/build-library.mjs';
 const dir=mkdtempSync(join(tmpdir(),'rr-gateway-')),file=join(dir,'test.sqlite');
-const adminId='b'.repeat(36);
-const server=createBackend({env:{RIFFROOM_ORIGIN:site,RIFFROOM_DB:file,RIFFROOM_SUPER_ADMIN_IDS:adminId},captcha:createCaptcha({},{generate:()=> '00829'})});
+const adminId='b'.repeat(36),managerId='c'.repeat(36);
+const server=createBackend({env:{RIFFROOM_ORIGIN:site,RIFFROOM_DB:file,RIFFROOM_SUPER_ADMIN_IDS:adminId,RIFFROOM_ADMIN_IDS:managerId},captcha:createCaptcha({},{generate:()=> '00829'})});
 server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const origin='http://127.0.0.1:'+server.address().port;
@@ -108,6 +108,10 @@ try{
   db.prepare('INSERT INTO users VALUES(?,?,?,?)').run(adminId,'验收管理员','fixture',randomBytes(64));
   db.prepare('INSERT INTO handles VALUES(?,?,?,?,?)').run(adminId,'验收乐手','验收乐手','012345','fixture-ref');
   db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(createHash('sha256').update(token).digest('hex'),adminId,Date.now()+60000);
+  const managerToken=randomBytes(18).toString('hex'),managerAuth={cookie:'riff_session='+managerToken};
+  db.prepare('INSERT INTO users VALUES(?,?,?,?)').run(managerId,'验收普通管理员','fixture',randomBytes(64));
+  db.prepare('INSERT INTO handles VALUES(?,?,?,?,?)').run(managerId,'验收助手','验收助手','112345','manager-ref');
+  db.prepare('INSERT INTO sessions VALUES(?,?,?)').run(createHash('sha256').update(managerToken).digest('hex'),managerId,Date.now()+60000);
   db.close();
   const approval=await post('hub/catalog-import',buildLibrary(),{cookie:'riff_session='+token,'x-score':encodeURIComponent(JSON.stringify({preview:false,publish:true,confirmed:true}))});
   assert.equal(approval.status,200);
@@ -148,6 +152,20 @@ try{
   const change={account:adminId,version:1,enabled:false};
   const superAuth={cookie:'riff_session='+token};
   assert.equal((await post('hub/room-policy',{...change,account},auth)).status,403);
+  const ticket=async (account,headers)=>{
+    const response=await post('hub/room-pass',{account},headers);
+    assert.equal(response.status,200);
+    return response.json();
+  };
+  const managerPass=()=>ticket(managerId,managerAuth),superPass=()=>ticket(adminId,superAuth);
+  const bearer=entry=>({authorization:'Bearer '+entry.key});
+  const mixed=await (await post('rooms/create',{name:'访客房主'})).json();
+  const visit=(entry,action,data={},actor=entry)=>post('rooms/'+entry.id+'/'+action,data,bearer(actor));
+  const successor=await (await visit(mixed,'join',await managerPass())).json();
+  const retained=await (await post('rooms/create',await superPass())).json();
+  const guest=await (await visit(retained,'join',{name:'排练访客'})).json();
+  const stalePass=await ticket(account,auth),pendingPass=await managerPass();
+  assert.equal((await post('hub/room-policy',{...change,account:managerId},managerAuth)).status,403);
   assert.equal((await post('hub/room-policy',change,superAuth)).status,200);
   assert.equal((await post('hub/room-policy',change,superAuth)).status,409);
   assert.equal((await (await post('hub/home')).json()).roomsEnabled,false);
@@ -155,7 +173,35 @@ try{
     assert.equal((await post(path,{name:'访客'},host)).status,403,path);
   }
   assert.equal((await post('hub/room-pass',{account},auth)).status,403);
+  for(const headers of [superAuth,managerAuth,auth,{}]){
+    const home=await (await post('hub/home',{},headers)).json();
+    assert.equal(home.roomsEnabled,false);
+    assert.equal(home.roomsAllowed,headers===superAuth||headers===managerAuth);
+  }
+  assert.equal((await post('rooms/create',stalePass)).status,403);
+  assert.equal((await post('rooms/create',{name:'访客',staff:true,role:'super'})).status,403);
+  assert.equal((await post('rooms/info',pendingPass)).status,200);
+  assert.equal((await post('rooms/info',pendingPass)).status,403);
+  assert.equal((await visit(mixed,'sync')).status,403);
+  assert.equal((await visit(retained,'sync',{},guest)).status,403);
+  for(const entry of [successor,retained]){
+    const packet=await (await visit(entry,'sync',{revision:0})).json();
+    assert.equal(packet.members.length,1);
+    assert.equal(packet.members[0].host,true);
+    assert.equal(packet.members[0].self,true);
+  }
+  assert.equal((await visit(retained,'join',{name:'访客',admin:true})).status,403);
+  const restricted=await (await post('rooms/create',await managerPass())).json();
+  assert(restricted.id);
+  const attendee=await (await visit(restricted,'join',await superPass())).json();
+  assert.equal((await visit(restricted,'sync',{revision:0},attendee)).status,200);
+  assert.equal((await post('rooms/create',await superPass())).status,200);
+  assert.equal((await post('hub/logout',{},managerAuth)).status,200);
+  assert.equal((await visit(restricted,'sync')).status,403);
   assert.equal((await post('hub/room-policy',{...change,version:2,enabled:true},superAuth)).status,200);
+  assert.equal((await visit(retained,'sync',{},guest)).status,403);
+  assert.equal((await visit(restricted,'sync')).status,403);
+  assert.equal((await visit(retained,'join',{name:'允许访客'})).status,200);
   assert.equal((await action('sync',{revision:0})).status,404);
   assert.equal((await post('rooms/create',{name:'访客'})).status,200);
   const logout=await post('hub/logout',{},auth);

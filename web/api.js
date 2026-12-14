@@ -32,7 +32,7 @@ async function discover(){
     throw Error('接口配置不匹配，请刷新页面');
   return cfg.apiBase;
 }
-export async function apiFetch(path,options){
+export async function apiFetch(path,options,{quiet=false}={}){
   if(!/^\/(rooms|hub)\//.test(path))throw Error('无效的接口路径');
   try{
     discovery??=discover().catch(e=>{discovery=null;throw e;});
@@ -40,13 +40,14 @@ export async function apiFetch(path,options){
     const r=await fetch(base+path,{...options,redirect:'error',credentials:path.startsWith('/hub/')?'include':'omit',cache:'no-store'});
     if(r.status===404 && !r.headers.get('content-type')?.includes('application/json')){
       offline(route+'接口不存在，请检查反向代理');
-    }else if(r.status>=500){
+    }else if(r.status>=500&&!quiet){
       const e=await r.clone().json().catch(()=>null);
       offline(e?.error||'服务暂时不可用');
     }else if(r.ok)banner.hidden=true;
     return r;
   }catch(e){
-    if(!options?.signal?.aborted)offline(lanEntry?'内网连接失败，请检查局域网连接和浏览器本地网络权限':'公网连接失败，请检查网络');
+    if(!quiet&&!options?.signal?.aborted)offline(lanEntry?'内网连接失败，请检查局域网连接和浏览器本地网络权限':'公网连接失败，请检查网络');
+    if(options?.signal?.reason?.name==='TimeoutError')throw Error('请求超时',{cause:e});
     throw Error('无法连接乐队有谱服务，请检查网络或重试',{cause:e});
   }
 }

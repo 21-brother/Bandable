@@ -1,6 +1,6 @@
 // Schema shared by the browser, the library API and ephemeral rooms.
 export const maxExtra=4*1024*1024;
-const types=['gp','gp3','gp4','gp5','gpx','xml','musicxml','mxl'];
+const types=['gp','gtp','gp3','gp4','gp5','gpx','xml','musicxml','mxl'];
 export class EditionError extends Error{}
 function check(valid){
   if(!valid)throw new EditionError('扩展数据不完整或与原谱不一致。请核对文件和小节。');

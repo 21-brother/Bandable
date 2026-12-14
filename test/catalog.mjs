@@ -1,6 +1,9 @@
-import {toPackage} from '../web/import-library.js';
+import './catalog-import.mjs';
+import {gtpFixture} from './gtp-fixture.mjs';
+import {toPackage,verifyImport} from '../web/import-library.js';
 import {buildLibrary} from '../tools/build-library.mjs';
 import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
 import {Readable} from 'node:stream';
 import {createHub} from '../hub.mjs';
 import {createCaptcha} from '../captcha.mjs';
@@ -93,6 +96,10 @@ try{
   await call('A','catalog-create',{...draft,active:true},400,raw);
   const created=await call('A','catalog-create',{...draft,version:'指弹独奏',arranger:'改编甲',transcriber:'制谱乙'},200,raw);
   assert.equal(created.arranger,'改编甲');
+  assert.equal(created.difficulty,2);
+  assert.equal(created.state,'draft');
+  const stateOf=async id=>(await call('A','catalog-admin',{id})).items[0].state;
+  assert.equal((await call('A','admin',{kind:'score',q:created.id})).items[0].state,'draft');
   assert.equal((await call('A','catalog-admin',{q:'制谱乙'})).items[0].version,'指弹独奏');
   await call('A','catalog-create',draft,409,raw);
   const id=created.id;
@@ -125,9 +132,13 @@ try{
   assert.equal((await call('anon','catalog',{q:'小夜',chart:'favorites',groupWorks:true})).items[0].favorites,1);
   await call('C','cloud',{account},409);
   await call('anon','cloud',{account},401);
-  const privateRaw=Buffer.from('<score-partwise version="4.0"><part-list/> </score-partwise>');
-  const asset=await call('B','upload',{...draft,account},200,privateRaw);
+  // The file is identical to the bundled exercise apart from trailing XML whitespace.
+  const exam=readFileSync(new URL('../seed/piano-exercise-1.musicxml',import.meta.url));
+  const privateRaw=Buffer.concat([exam,Buffer.from('  ')]);
+  const emptyScore=Buffer.from('<score-partwise version="4.0"><part-list/> </score-partwise>');
+  const asset=await call('B','upload',{...draft,account,difficulty:0},200,privateRaw);
   await call('B','cloud-save',{account,id:asset.id});
+  assert.equal((await call('B','cloud',{account})).items.find(x=>x.id===asset.id).difficulty,1);
   await call('C','file',asset,404);
   const second=(await call('C','home')).me.id;
   await call('C','cloud-save',{account:second,id:asset.id},400);
@@ -157,6 +168,7 @@ try{
   await call('A','judge-score',approval,400);
   const {score}=await call('A','judge-score',{...approval,confirmed:true});
   assert.deepEqual(await call('anon','file',{id:score}),privateRaw);
+  assert.equal((await call('anon','catalog',{id:score})).items[0].difficulty,1,'approval ignores contributor grade');
   await call('B','publish',publish);
   const browseLists=await call('anon','public-lists',{q:'歌单'});
   assert.equal(browseLists.total,1);
@@ -178,6 +190,7 @@ try{
   await call('C','feedback',{kind:'score',target:score,body:'请再次核实来源'},409);
   const audit=(await call('A','admin',{kind:'score',q:score})).items[0];
   await call('A','moderate',{kind:'score',target:score,decision:'hidden',previous:'approved',revision:audit.revision,reason:'核实中'});
+  assert.equal((await call('A','admin',{kind:'score',q:score})).items[0].state,'trash');
   await call('anon','file',{id:score},404);
   await call('anon','file',asset,404);
   assert.equal((await call('anon','public-list',{id:list.id})).songs[1].unavailable,true);
@@ -191,7 +204,7 @@ try{
   await call('device','login',{name:'B',password});
   assert.equal((await call('device','cloud',{account})).items.length,2);
   assert.deepEqual(await call('device','file',asset),privateRaw);
-  await call('A','catalog-edit',{...published,active:false});
+  assert.equal((await call('A','catalog-edit',{...published,active:false})).state,'unlisted');
   await call('anon','file',{id},404);
   assert.equal((await call('B','home')).bands[0].songs[0].unavailable,true);
   assert.equal((await call('B','cloud',{account})).items.length,2);
@@ -217,7 +230,7 @@ try{
   assert.equal(preserved.title,'管理员已编辑');
   assert.equal(preserved.active,0);
   assert.equal(preserved.revision,2);
-  const unlisted=Buffer.concat([privateRaw,Buffer.from('  ')]);
+  const unlisted=Buffer.concat([emptyScore,Buffer.from('  ')]);
   const batch=await toPackage([new File([unlisted],'手动曲目.musicxml'),new File([unlisted],'相同原件.xml')]);
   const manual=await call('A','catalog-import',options,200,Buffer.from(await batch.arrayBuffer()));
   assert.equal(manual.added,1);
@@ -225,10 +238,17 @@ try{
   assert.equal(manual.published,0);
   const missing=await call('A','catalog-admin',{state:'missing',format:'xml',source:'手动',stats:true,difficulty:0});
   assert.equal(missing.total,1);
-  assert.equal(missing.stats.live+missing.stats.draft+missing.stats.trash,missing.stats.total);
+  assert.equal(missing.stats.live+missing.stats.draft+missing.stats.unlisted+missing.stats.trash,missing.stats.total);
   assert(missing.stats.missing>=1);
   const pending=missing.items[0];
   assert.equal(pending.active,0);
+  assert.equal(pending.state,'draft');
+  assert.equal(preserved.state,'unlisted');
+  for(const [state,match] of [['draft',pending],['unlisted',preserved]]){
+    const subset=await call('A','catalog-admin',{ids:[pending.id,preserved.id],state});
+    assert.deepEqual(subset.items.map(x=>x.id),[match.id]);
+    assert.equal((await call('A','catalog-admin',{state})).total,missing.stats[state]);
+  }
   const refs=[preserved,pending].map(({id,revision})=>({id,revision}));
   const group={account:admin,items:refs,patch:{active:true},confirmed:true};
   await call('C','catalog-batch',group,403);
@@ -270,6 +290,8 @@ try{
   await call('B','file',{id},404);
   await call('A','file',{id},404);
   await transition([id],'draft');
+  assert.equal(await stateOf(id),'unlisted');
+  assert.equal((await call('B','cloud',{account})).items.find(x=>x.id===id).state,'unlisted');
   assert.deepEqual(await call('B','file',{id}),raw);
   await transition([id],'trash');
   const unlistedRef=await getRef(preserved.id);
@@ -328,6 +350,7 @@ try{
   assert.equal(updated.arranger,'改编乙');
   assert.equal(updated.transcriber,'制谱丙');
   assert.equal(updated.active,0);
+  assert.equal(await stateOf(preserved.id),'draft');
   await call('A','catalog-credits',requestCredit,409);
   const batchFile=new File([pack],'样例.riffpack');
   assert.equal(await toPackage([batchFile]),batchFile);
@@ -337,5 +360,84 @@ try{
   for(const path of ['app.js','index.html','difficulty.js']){
     assert.doesNotMatch(readFileSync(new URL('../web/'+path,import.meta.url),'utf8'),/musetrainer[.]github[.]io|zaijian-jieke|海岸公路/);
   }
-  console.log('Catalog permissions, draft, search, stale write, cloud retention, second device, withdrawal and restart passed');
+  const rawGrade=Buffer.concat([exam,Buffer.from('    ')]);
+  const automatic=await call('A','catalog-create',{...draft,title:'自动评级',difficulty:0},200,rawGrade);
+  assert.equal(automatic.difficulty,1);
+  const revised=await call('A','catalog-edit',{...automatic,active:false,difficulty:5});
+  assert.equal(revised.difficulty,5);
+  const commonFile=new File([exam,'      '],'新谱.musicxml');
+  const testPkg=Buffer.from(await (await toPackage([commonFile,commonFile,
+    new File([rawGrade],'管理员已更改.musicxml'),
+    new File(['%PDF-1.4\n%%EOF'],'扫描谱.pdf')])).arrayBuffer());
+  const dry=await call('A','catalog-import',{preview:true,publish:false},200,testPkg);
+  assert.equal(dry.autoRated,0);
+  const added=await call('A','catalog-import',{preview:false,publish:false},200,testPkg);
+  assert.deepEqual([added.added,added.autoRated,added.unrated,added.skipped],[2,1,1,2]);
+  // A lost response can precede the actual commit. Only query the new files,
+  // excluding both repeated bytes inside the package and pre-existing editions.
+  const checks=[];
+  const verify={pack:new Blob([testPkg]),preview:dry,current:()=>true,wait:async()=>{},
+    progress:(n,total)=>checks.push([n,total])};
+  let reads=0;
+  const recovered=await verifyImport({...verify,request:async(action,params)=>{
+    assert.equal(action,'catalog-admin');
+    assert.equal(params.ids.length,2);
+    const page=await call('A',action,params);
+    if(++reads===1)throw new TypeError('network offline');
+    if(reads===2)page.items=[];
+    if(reads===3)page.items[0].sha='0'.repeat(64);
+    return page;
+  }});
+  assert.deepEqual(checks,[[0,2],[1,2],[2,2]]);
+  assert.deepEqual(recovered,{total:2,draft:2,live:0,trash:0,unrated:1});
+  const unconfirmed={...verify,request:async()=>({items:[]})};
+  assert.equal(await verifyImport(unconfirmed),null);
+  assert.equal(await verifyImport({...verify,current:()=>false,request:()=>assert.fail()}),null);
+  assert.equal(await verifyImport({...verify,preview:{added:0},request:()=>assert.fail()}),null);
+  const denied=Object.assign(Error('无权访问'),{status:403,rejected:true});
+  await assert.rejects(verifyImport({...verify,request:async()=>{throw denied;}}),/无权访问/);
+  assert.equal((await call('A','catalog-import',{preview:false,publish:false},200,testPkg)).autoRated,0);
+  hub.close();
+  hub=createHub(file,'',{RIFFROOM_ADMIN_IDS:admin});
+  assert.equal((await call('A','catalog-admin',{id:automatic.id})).items[0].difficulty,5);
+  assert.equal((await call('A','catalog-admin',{q:'新谱',source:'手动'})).items[0].difficulty,1);
+  assert.equal((await call('A','catalog-admin',{q:'扫描谱'})).items[0].difficulty,0);
+  const gtp=new File([gtpFixture()],'Steps.GTP');
+  const gtpPack=Buffer.from(await (await toPackage([gtp])).arrayBuffer());
+  const upload=await call('A','catalog-import',{preview:false,publish:false},200,gtpPack);
+  assert.equal(upload.autoRated,1);
+  const legacy=(await call('A','catalog-admin',{q:'Steps',format:'gp'})).items[0];
+  assert.equal(legacy.ext,'gtp');
+  assert(legacy.difficulty>0);
+  assert.deepEqual(await call('A','file',{id:legacy.id}),gtpFixture());
+  await call('A','catalog-batch',{account:admin,items:[await getRef(automatic.id)],patch:{state:'unlisted'},confirmed:true},409);
+  assert.equal(await stateOf(automatic.id),'draft');
+  await transition([automatic.id],'live');
+  await transition([automatic.id],'unlisted');
+  assert.equal(await stateOf(automatic.id),'unlisted');
+  assert.equal((await transition([automatic.id],'draft')).changed,0);
+  await transition([automatic.id,legacy.id],'trash');
+  // Rebuild the previous schema, including an old state-only batch log.
+  hub.close();
+  const db=new DatabaseSync(file);
+  try{
+    db.exec('DROP TRIGGER catalog_profile; DROP TRIGGER catalog_published; ALTER TABLE catalog_detail DROP COLUMN ever_live;');
+    db.prepare("UPDATE catalog_log SET detail=replace(detail,'unlisted','draft') WHERE operation='batch'").run();
+  }finally{db.close();}
+  hub=createHub(file,'',{RIFFROOM_ADMIN_IDS:admin});
+  assert.equal(await stateOf(preserved.id),'draft'); // same ID as a deleted published edition
+  assert.equal(await stateOf(pending.id),'unlisted'); // legacy batch.active
+  assert.equal(await stateOf(automatic.id),'trash');
+  await transition([automatic.id,legacy.id,id,score],'restore');
+  assert.equal(await stateOf(automatic.id),'unlisted');
+  assert.equal(await stateOf(legacy.id),'draft');
+  assert.equal(await stateOf(score),'unlisted');
+  assert.equal(await stateOf(id),'unlisted');
+  assert.deepEqual(await call('B','file',{id}),raw);
+  await call('anon','file',{id},404);
+  await call('B','file',{id:legacy.id},404);
+  hub.close();hub=createHub(file,'',{RIFFROOM_ADMIN_IDS:admin});
+  assert.equal(await stateOf(automatic.id),'unlisted');
+  assert.equal(await stateOf(legacy.id),'draft');
+  console.log('Catalog permissions, first publication, withdrawal, restoration, migration and restart passed');
 }finally{hub.close();rmSync(dir,{recursive:true,force:true});}

@@ -7,12 +7,19 @@ import {apiFetch} from './api.js';
 import {registrationForm} from './registration.js';
 const el=id=>document.getElementById(id);
 const node=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text});
-export async function hubRequest(action,data={},meta,timeout) {
+export async function hubRequest(action,data={},meta,timeout,options) {
   const headers={'X-Riffroom':'1'};
   if(meta) headers['X-Score']=encodeURIComponent(JSON.stringify(meta));
   const res=await apiFetch('/hub/'+action,{method:'POST',headers,body:meta?data:JSON.stringify(data),
-    signal:AbortSignal.timeout(timeout??(action==='catalog-import'?120000:20000)),keepalive:action==='config'});
-  if(!res.ok) throw new Error((await res.json()).error||'请求未完成');
+    signal:AbortSignal.timeout(timeout??(action==='catalog-import'?120000:20000)),keepalive:action==='config'},options);
+  if(!res.ok){
+    const body=await res.json().catch(()=>null);
+    const error=new Error(body?.error||'请求未完成（HTTP '+res.status+'）');
+    error.status=res.status;
+    // A proxy timeout or a missing response does not establish whether the write committed.
+    error.rejected=!!body?.error&&[400,401,403,404,409,413,422,429,503].includes(res.status);
+    throw error;
+  }
   return ['file','stem-audio','review-file'].includes(action)?res.blob():res.json();
 }
 const open=id=>{const d=el(id);d.querySelector('.hub-error')?.remove();if(!d.open)d.showModal();};
@@ -118,7 +125,7 @@ export function createCommunity(app) {
     if(state.me&&state.me.id!==result.me?.id)clearPrivateSession();
     state=result;
     signup.update(state.registration);
-    app.setRoomsEnabled(state.roomsEnabled!==false);
+    app.setRoomsEnabled(state.roomsAllowed??(state.roomsEnabled!==false),state.roomsEnabled===false);
     app.setListPicks(state.lists.filter(l=>l.pin));
     view.sync(state.me);
     app.syncAccount(state.me);

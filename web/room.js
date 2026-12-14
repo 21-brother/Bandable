@@ -40,11 +40,19 @@ function setLoop(loop,app) {
 export function createRehearsal(app) {
   const box=el('room-box'),form=el('room-form'),lobby=el('room-lobby'),bar=el('session-bar');
   let session=null,joining=false,loading=false,songs=[],network;
-  let preferredGroup=null,enabled=true;
-  function setEnabled(on){
+  let preferredGroup=null,enabled=true,staffOnly=false,invitePending=!!codeFromHash();
+  function setEnabled(on,restricted=false){
+    staffOnly=restricted;
+    el('rooms').title=staffOnly?'排练室仅向管理员开放':'乐队排练室';
     enabled=on;
     el('rooms').hidden=!on;
-    if(on)return;
+    if(on){
+      if(invitePending&&codeFromHash()&&!session&&!box.open){
+        invitePending=false;
+        open();
+      }
+      return;
+    }
     network=null;
     const active=!!session||box.open;
     if(session)leave(false);
@@ -204,7 +212,15 @@ export function createRehearsal(app) {
     error('');
   }
   async function info() {
-    if(!network) network=await request('info');
+    if(!network){
+      try{
+        network=await request('info',null,staffOnly?await app.roomPass():{});
+      }catch(e){
+        // The public switch may have changed since the last home refresh.
+        if(staffOnly||!app.account()||e.status!==403||e.message!=='排练室暂未开放')throw e;
+        network=await request('info',null,await app.roomPass());
+      }
+    }
     el('room-network').textContent=network.publicOrigin?(lanEntry?'内网线路':'公网线路')+' · 音频通过 WebRTC 传输。':network.lan?'伴奏由各设备本地播放。跨设备开麦需使用受信任的 HTTPS 页面。':
       '本机模式 · 可用另一个标签页试练。跨设备音频合奏请使用 HTTPS，详见排练室使用说明。';
     const relay=el('room-route').options[1];
@@ -605,6 +621,11 @@ export function createRehearsal(app) {
       updateClock(s,packet.now,received,rtt);
       if((packet.song?.revision??0)<(s.song?.revision??0)) return;
       s.members=packet.members;
+      if(!s.host&&s.members.some(m=>m.self&&m.host)){
+        s.host=true;
+        showHostControls(s);
+        app.message('原房主已退出，你已接任房主。');
+      }
       s.clips=packet.clips??[];
       s.offline=packet.now-packet.hostLastSeen>4000;
       if(s.offline) audio.stop('房主离线，已退出音频。');
@@ -758,12 +779,25 @@ export function createRehearsal(app) {
     else app.restoreClips();
     box.close();
   }
+  function showHostControls(s){
+    const {host,previous}=s;
+    el('reader').dataset.room=host?'host':'guest';
+    el('room-leave').textContent=host?'解散房间':'退出房间';
+    el('room-change').hidden=el('room-picker').hidden=!host;
+    if(host) {
+      clearTimeout(songTimer);el('room-query').value='';s.offset=0;
+      el('room-prev').disabled=el('room-more').disabled=true;
+      s.playlist=preferredGroup??(previous?.band?'band:'+previous.band:'');
+      fillSongs(preferredGroup || previous?.ext==='pdf'?null:previous);
+      findSongs();
+      app.loadChoices().then(()=>{if(session===s)fillSongs();}).catch(e=>app.message(e.message));
+    }
+  }
   function enter(room,host) {
     const previous=host?app.current:null;
     app.closeReader();
     const s=session={...room,host,previous,offline:false,offset:0,lastSeen:Date.now(),
       members:[],pings:[],revision:0,start:0,justStarted:0};
-    el('reader').dataset.room=host?'host':'guest';
     const address=network.inviteHost && ['127.0.0.1','localhost'].includes(location.hostname)
       ? location.protocol+'//'+network.inviteHost : location.origin;
     const boxEntry=el('invite-entry'),publicLink=boxEntry.querySelector('input');
@@ -778,17 +812,8 @@ export function createRehearsal(app) {
     el('room-id').textContent=s.id;
     el('route-label').textContent=s.route?.iceTransportPolicy==='relay'?'服务器中继 · TURN':'设备直连 · 局域网优先';
     el('room-details').querySelector('b').textContent=s.id;
-    el('room-leave').textContent=host?'解散房间':'退出房间';
     el('room-instruction').textContent='打开曲谱后，任何成员都能发起合练。受邀队友可选择演奏、旁听或拒绝。';
-    el('room-change').hidden=el('room-picker').hidden=!host;
-    if(host) {
-      clearTimeout(songTimer);el('room-query').value='';s.offset=0;
-      el('room-prev').disabled=el('room-more').disabled=true;
-      s.playlist=preferredGroup??(previous?.band?'band:'+previous.band:'');
-      fillSongs(preferredGroup || previous?.ext==='pdf'?null:previous);
-      findSongs();
-      app.loadChoices().then(()=>{if(session===s)fillSongs();}).catch(e=>app.message(e.message));
-    }
+    showHostControls(s);
     preferredGroup=null;
     form.hidden=true;
     lobby.hidden=false;
@@ -947,8 +972,11 @@ export function createRehearsal(app) {
       loading=false;
     }
   };
-  if(codeFromHash()) open();
-  window.addEventListener('hashchange',()=>{if(codeFromHash()&&!session&&!box.open) open();});
+  // Wait for home to resolve the account before following a direct invitation.
+  window.addEventListener('hashchange',()=>{
+    invitePending=!!codeFromHash()&&!enabled;
+    if(codeFromHash()&&enabled&&!session&&!box.open)open();
+  });
   function openGroup(group){
     if(session?.host) {session.playlist=group;open();fillSongs(null,true);}
     else {if(!session) preferredGroup=group;open();}

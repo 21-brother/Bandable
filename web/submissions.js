@@ -18,7 +18,6 @@ export function submissions({getFile,request,login,button,open,run,home}){
     choose.required=false;choose.closest('label').hidden=true;
     el('cloud-original').hidden=false;el('cloud-original').textContent='个人云谱 · '+original.name;
     form.elements.namedItem('title').value=song.title;
-    form.elements.difficulty.value=song.difficulty||0;
     tab(true);
   }
   box.addEventListener('close',clearOriginal);
@@ -70,7 +69,7 @@ export function submissions({getFile,request,login,button,open,run,home}){
     send.disabled=true;send.textContent='正在提交…';
     try{
       await request('submit-score',file,{...data,account,ext:file.name.split('.').pop().toLowerCase(),
-        difficulty:Number(data.difficulty),confirmed:data.confirmed==='on'});
+        difficulty:0,confirmed:data.confirmed==='on'});
       if(account!==owner)return;
       clearOriginal();
       if(box.open)await history();

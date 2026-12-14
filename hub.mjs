@@ -1,3 +1,4 @@
+import {createRater} from './rating.mjs';
 import {createSubmissions} from './submissions.mjs';
 import {limiter,validateAudio} from './safety.mjs';
 import {accounts} from './accounts.mjs';
@@ -65,12 +66,13 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
   const all=(q,...a)=>db.prepare(q).all(...a);
   const run=(q,...a)=>db.prepare(q).run(...a);
   const take=limiter();
+  const rater=createRater();
   const music=musicBrainz({env,fail,check,label});
   // Keep an audit trail without credentials, session IDs, file contents or IP addresses.
   db.exec(`CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY,at INTEGER,actor TEXT,action TEXT,status INTEGER,target TEXT);
     CREATE INDEX IF NOT EXISTS event_time ON events(at);`);
   const log=db.prepare('INSERT INTO events(at,actor,action,status,target) VALUES(?,?,?,?,?)');
-  const sensitive=new Set(['room-policy','signup-policy','signup-generate','signup-revoke','list-pin','account-update','quota-update','organize','cloud-save','register','login','logout','password','upload','cloud-remove','publish','unpublish','submit-score','judge-score','withdraw-score','catalog-feature','catalog-work','catalog-credits','catalog-delete','catalog-batch','catalog-edit','catalog-import','catalog-create','moderate','stem','stem-delete','remove','dissolve','transfer','extra-save','review-file']);
+  const sensitive=new Set(['room-policy','signup-policy','signup-generate','signup-revoke','list-pin','account-update','quota-update','organize','cloud-save','register','login','logout','password','upload','cloud-remove','publish','unpublish','submit-score','judge-score','withdraw-score','catalog-regrade','catalog-accept-ratings','catalog-feature','catalog-work','catalog-credits','catalog-delete','catalog-batch','catalog-edit','catalog-import','catalog-create','moderate','stem','stem-delete','remove','dissolve','transfer','extra-save','review-file']);
   async function passwordDigest(password,salt){
     if(deriving>=4)fail(503,'登录繁忙，请稍后重试');
     deriving++;
@@ -85,7 +87,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
   const teams=createTeams({db,one,all,run,transaction,fail,check,label,key,cleanup,media,access});
   const mod=moderation({access,db,one,all,run,transaction,fail,check,label,key,env});
   let library;
-  try{library=createCatalog({access,db,one,all,run,transaction,fail,check,label,key,hash,media,cleanup});}
+  try{library=createCatalog({access,db,one,all,run,transaction,fail,check,label,key,hash,media,cleanup,rater});}
   catch(e){db.close();throw e;}
   const submissions=createSubmissions({db,one,all,run,transaction,fail,check,label,key,hash,library,media,take});
   // Room APIs never receive the account cookie. Issue a short-lived single-use
@@ -161,7 +163,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
       const user=session();
       actor=user?.id||'';
       const principal=actor||'guest:'+peer;
-      if(['catalog','catalog-admin','public-lists','public-list','band-songs','board','home','notifications'].includes(action))take('browse:'+principal,actor?90:200,actor?240:600);
+      if(['catalog','catalog-admin','catalog-rating-status','public-lists','public-list','band-songs','board','home','notifications'].includes(action))take('browse:'+principal,actor?90:200,actor?240:600);
       else if(['file','stem-audio','review-file'].includes(action))take('file:'+principal,actor?36:90,actor?90:240);
       else if(!['chat','captcha','login','register','logout','extra','stems','sheet','cloud'].includes(action))take('write:'+principal,180,240);
       if(binary){
@@ -201,6 +203,12 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
         Object.assign(me,access.policy(me.id));
       }
       const uid=me?.id??'';
+      // Parsing yields to other requests. Recheck the session before committing.
+      const guard=()=>{
+        if(!uid||session()?.id!==uid||mod.banned(uid)||action!=='upload'&&!mod.admin(uid))
+          fail(403,'账号或权限已变化，请重新登录');
+      };
+      const grading={rate:rater.rate,guard};
       const cookie=(t,age)=>res.setHeader('Set-Cookie','riff_session='+t+'; Path=/api/v1/hub/; Max-Age='+age+'; HttpOnly; SameSite=Strict'+(secure?'; Secure':''));
       if(action==='captcha'){
         const registration=access.registration();
@@ -237,7 +245,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
       }
       if(action==='logout'){run('DELETE FROM sessions WHERE token=?',token);cookie('',0);return json({ok:true});}
       if(['submit-score','my-submissions','judge-score','review-file','withdraw-score'].includes(action)){
-        const result=submissions(action,me,data,raw,now);
+        const result=await submissions(action,me,data,raw,now,grading);
         if(action!=='review-file')return json(result);
         res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment','Content-Length':result.length});
         return res.end(result);
@@ -249,11 +257,12 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
         if(!fresh||fresh.id!==uid||!mod.admin(uid)||mod.banned(uid))fail(403,'管理权限已变化');
         return json(result);
       }
+      if(action==='catalog-rating-status')return json(await library.edit(action,me,data,raw,now,grading));
       if(action==='catalog-admin'){
-        return json({...library.edit(action,me,data,raw,now),musicEnabled:music.enabled,canDelete:me.role==='super'});
+        return json({...await library.edit(action,me,data,raw,now,grading),musicEnabled:music.enabled,canDelete:me.role==='super'});
       }
       if(action==='catalog')return json(library.browse(data));
-      if(['catalog-create','catalog-feature','catalog-work','catalog-credits','catalog-delete','catalog-batch','catalog-edit','catalog-import'].includes(action))return json(library.edit(action,me,data,raw,now));
+      if(['catalog-create','catalog-regrade','catalog-accept-ratings','catalog-feature','catalog-work','catalog-credits','catalog-delete','catalog-batch','catalog-edit','catalog-import'].includes(action))return json(await library.edit(action,me,data,raw,now,grading));
       if(['cloud','cloud-save','cloud-remove'].includes(action))return json(library.cloud(action,uid,data,now));
       const teamSongs=(band,mine)=>bandSongs.all('band:'+band,band).map(x=>({...song(x),removable:!!mine||x.added===uid}));
       if(action==='band-songs'){
@@ -301,7 +310,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
           if(b.mine) b.invite=one('SELECT invite FROM bands WHERE id=?',b.id).invite;
         }
         const publications=all('SELECT local,id,name FROM lists WHERE owner=?',uid);
-        return json({me:me??null,bands,lists,registration:access.registration(),roomsEnabled:!!roomPolicy.enabled,roomVersion:roomPolicy.version,publications,...teams.details(me,bands),teams:true,support:true,notifications:true,handles:true});
+        return json({me:me??null,bands,lists,registration:access.registration(),roomsEnabled:!!roomPolicy.enabled,roomsAllowed:!!roomPolicy.enabled||!!me?.admin,roomVersion:roomPolicy.version,publications,...teams.details(me,bands),teams:true,support:true,notifications:true,handles:true});
       }
       const {band,id}=data;
       if(action==='score-open'){
@@ -386,17 +395,22 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
             fail(409,'排练室设置已变化，请刷新');
           run('INSERT INTO decisions VALUES(?,?,?,?,?,?)',uid,'user',uid,'success',data.enabled?'开放排练室':'关闭排练室',now);
         });
+        const wasClosed=!roomPolicy.enabled;
         roomPolicy=one('SELECT enabled,version FROM room_policy WHERE id=1');
-        if(!roomPolicy.enabled){roomPasses.clear();handler.onRoomsClosed?.();}
+        if(!roomPolicy.enabled){
+          for(const [pass,issued] of roomPasses)if(!issued.staff)roomPasses.delete(pass);
+        }
+        // Also retire invalidated staff sessions before reopening public access.
+        if(wasClosed||!roomPolicy.enabled)handler.restrictRooms?.();
         return json({enabled:!!roomPolicy.enabled,version:roomPolicy.version});
       }
       if(action==='room-pass'){
-        if(!roomPolicy.enabled)fail(403,'排练室暂未开放');
+        if(!roomPolicy.enabled&&!me.admin)fail(403,'排练室暂未开放');
         check(data.account===uid,'登录账号已变化，请刷新页面');
         for(const [k,v] of roomPasses)if(v.until<=now)roomPasses.delete(k);
         if(roomPasses.size>=1024)fail(429,'请稍后再试');
         const pass=key();
-        roomPasses.set(pass,{token,until:now+30000});
+        roomPasses.set(pass,{token,staff:me.admin,until:now+30000});
         return json({pass});
       }
       if(['signup-admin','signup-policy','signup-generate','signup-revoke'].includes(action))return json(access.signupAdmin(action,uid,data,now));
@@ -422,6 +436,9 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
         validateScore(raw,meta.ext,check);
         if(meta.account!==undefined&&meta.account!==uid)fail(409,'账号已变化，请刷新');
         const sha=hash(raw),fileId='asset:'+hash(uid+':'+sha);
+        const level=meta.ext==='pdf'?0:one('SELECT level FROM ratings WHERE asset=?',fileId)?.level
+          ||([1,2,3,4,5].includes(meta.difficulty)?meta.difficulty:await rater.rate(raw,meta.ext,sha));
+        guard();
         transaction(()=>{
           cleanup(uid);
           if(!one('SELECT 1 FROM score_assets WHERE id=?',fileId)){
@@ -436,7 +453,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
             check(meta.account===uid,'账号已变化，请重试');
             library.pin(uid,fileId,now);
           }
-          if(meta.ext!=='pdf'&&[1,2,3,4,5].includes(meta.difficulty))run('INSERT OR IGNORE INTO ratings VALUES(?,?)',fileId,meta.difficulty);
+          if(level)run('INSERT OR IGNORE INTO ratings VALUES(?,?)',fileId,level);
         });
         return json({id:fileId,sha256:sha});
       }
@@ -562,8 +579,13 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
     const now=Date.now();
     if(!issued||issued.until<=now)return null;
     const user=one('SELECT p.id,p.name FROM sessions s JOIN public_users p ON p.id=s.uid WHERE s.token=? AND s.until>?',issued.token,now);
-    return user&&!mod.banned(user.id)?user.name:null;
+    if(!user||mod.banned(user.id))return null;
+    // The room token alone must not preserve staff access after logout or demotion.
+    const staff=issued.staff&&mod.admin(user.id)?()=>!!one(
+      'SELECT 1 FROM sessions WHERE token=? AND uid=? AND until>?',issued.token,user.id,Date.now()
+    )&&!mod.banned(user.id)&&mod.admin(user.id):null;
+    return {name:user.name,staff};
   };
-  handler.close=()=>db.close();
+  handler.close=()=>{library.close();rater.close();db.close();};
   return handler;
 }

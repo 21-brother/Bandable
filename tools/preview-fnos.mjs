@@ -20,7 +20,7 @@ export function previewAPI(req,res,port,config){
   const token=/(?:^|;\s*)rr_test_fnos=([0-9a-f]{36})(?:;|$)/.exec(req.headers.cookie||'');
   if(token&&req.url.startsWith('/api/v1/hub/'))headers.cookie='riff_session='+token[1];
   const out=request(new URL(health?'/healthz':req.url,config.LAN_BACKEND_ORIGIN),{
-    method:req.method,headers,timeout:20000
+    method:req.method,headers,timeout:req.url==='/api/v1/hub/catalog-import'?120000:20000
   },up=>{
     const type=up.headers['content-type']||'';
     if(!/^(application\/(json|octet-stream)|audio\/)/i.test(type)){

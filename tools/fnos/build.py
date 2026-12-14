@@ -78,13 +78,14 @@ disable_authorization_path=false""")
             write(cmd,(HERE/script).read_text(encoding='utf8') if script else '#!/bin/sh\nexit 0')
     logo(d)
 DEPS = {
+    '@coderline/alphatab': ['package.json','LICENSE','dist/alphaTab.core.mjs'],
     'pinyin-pro': ['package.json','LICENSE','dist/index.js','dist/index.mjs'],
     'opencc-js': ['package.json','LICENSE','THIRD_PARTY_LICENSES.md','LICENSES/Apache-2.0.txt','dist/esm/t2cn.js'],
 }
 DEP_FILES = ['node_modules/'+pkg+'/'+name for pkg,files in DEPS.items() for name in files]
 def payload(repo,d,arch,cache):
     a=d/'app'
-    for name in ['api.mjs','sidecar.mjs','rooms.mjs','hub.mjs','teams.mjs','moderation.mjs','media.mjs','captcha.mjs','catalog.mjs','safety.mjs','submissions.mjs','search.mjs','accounts.mjs','works.mjs','musicbrainz.mjs']:
+    for name in ['api.mjs','sidecar.mjs','rooms.mjs','hub.mjs','teams.mjs','moderation.mjs','media.mjs','captcha.mjs','catalog.mjs','safety.mjs','submissions.mjs','search.mjs','accounts.mjs','works.mjs','musicbrainz.mjs','grade.mjs','gtp.mjs','rating.mjs','rating-worker.mjs','regrade.mjs']:
         shutil.copyfile(repo/name,a/name)
     for rel in DEP_FILES:
         path=Path(rel)
@@ -147,7 +148,7 @@ def verify(out,arch):
         for phase in ['install','upgrade','config']:
             assert b'media-location' in f.extractfile('cmd/'+phase+'_callback').read()
     with tarfile.open(fileobj=io.BytesIO(inner)) as f:
-        forbidden={'.gp','.gp3','.gp4','.gp5','.gpx','.xml','.musicxml','.mxl','.pdf','.riffpack','.db','.sqlite','.webm','.wav','.ogg','.m4a'}
+        forbidden={'.gp','.gtp','.gp3','.gp4','.gp5','.gpx','.xml','.musicxml','.mxl','.pdf','.riffpack','.db','.sqlite','.webm','.wav','.ogg','.m4a'}
         for member in f:
             path=Path(member.name.lower())
             assert not {'seed','scores','recordings','storage','library.json'}.intersection(path.parts), member.name
@@ -159,7 +160,7 @@ def verify(out,arch):
         assert json.load(f.extractfile('ui/config'))['.url']['riffroom.Application']['port']=='18377'
         assert not any(n.startswith('web/') for n in f.getnames())
         assert {m.name for m in f.getmembers() if m.isfile() and m.name.startswith('node_modules/')}==set(DEP_FILES)
-        for name in ('probe.cjs','api.mjs','sidecar.mjs','rooms.mjs','hub.mjs','teams.mjs','moderation.mjs','media.mjs','captcha.mjs','catalog.mjs','safety.mjs','submissions.mjs','search.mjs','accounts.mjs','works.mjs','musicbrainz.mjs','bin/LICENSE'):
+        for name in ('probe.cjs','api.mjs','sidecar.mjs','rooms.mjs','hub.mjs','teams.mjs','moderation.mjs','media.mjs','captcha.mjs','catalog.mjs','safety.mjs','submissions.mjs','search.mjs','accounts.mjs','works.mjs','musicbrainz.mjs','grade.mjs','gtp.mjs','rating.mjs','rating-worker.mjs','regrade.mjs','bin/LICENSE'):
             assert f.getmember(name).size>0
 if __name__=='__main__':
     parser=argparse.ArgumentParser()

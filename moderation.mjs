@@ -86,8 +86,8 @@ export function moderation({db,one,all,run,transaction,check,fail,label,key,acce
     event:`SELECT e.seq id,coalesce(u.name,'访客') name,e.action||' · HTTP '||e.status||' '||e.target detail,e.at updated,
       CASE WHEN e.status<400 THEN 'success' ELSE 'failed' END state FROM events e LEFT JOIN public_users u ON e.actor=u.id`,
     score:`SELECT c.id,c.title name,c.author,c.revision,c.source||' · '||c.instrument||' · '||c.tags detail,
-      CASE WHEN c.active=1 THEN 'approved' ELSE 'hidden' END state,
-      (SELECT max(at) FROM catalog_log WHERE song=c.id) updated FROM catalog c`,
+      CASE WHEN v.trashed=1 THEN 'trash' WHEN c.active=1 THEN 'approved' WHEN v.ever_live=1 THEN 'hidden' ELSE 'draft' END state,
+      (SELECT max(at) FROM catalog_log WHERE song=c.id) updated FROM catalog c JOIN catalog_detail v ON v.song=c.id`,
     history:`SELECT h.rowid id,u.name,h.song target,'score' kind,h.operation||' · '||h.detail detail,h.at updated,'success' state
       FROM catalog_log h JOIN public_users u ON u.id=h.actor`,
     user:"SELECT u.id,u.name,coalesce(b.reason,'') detail,CASE WHEN b.uid IS NULL THEN 'active' ELSE 'banned' END state FROM public_users u LEFT JOIN bans b ON b.uid=u.id",
@@ -191,7 +191,7 @@ export function moderation({db,one,all,run,transaction,check,fail,label,key,acce
       const entry=one('SELECT * FROM ('+queries[kind]+') WHERE id=?',label(target,120));
       if(!entry||entry.state!==d.previous)fail(409,'状态已变化，请刷新后再处理');
       if(kind==='score'){
-        check(decision==='hidden'&&entry.state==='approved','仅可下架，恢复请在曲库管理中确认授权');
+        check(decision==='hidden'&&entry.state==='approved','仅可将已上架曲谱移入回收站，恢复请在曲库管理中操作');
         if(entry.revision!==d.revision)fail(409,'原谱信息发生变化，请重新核对');
         run('UPDATE catalog SET active=0,revision=revision+1 WHERE id=?',target);
         run('UPDATE catalog_detail SET trashed=1 WHERE song=?',target);

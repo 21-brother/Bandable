@@ -20,3 +20,8 @@ cloudflare.yml
 /seed/library.json
 /seed/*.mxl
 /seed/zaijian-jieke.gp
+
+# Local archives, private score packs and unsigned installers
+/local-data/
+*.riffpack
+*.fpk

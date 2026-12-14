@@ -40,7 +40,7 @@
   <button id="feedback" aria-label="提交反馈" title="提交反馈"><i data-lucide="message-circle-question"></i></button>
   <button id="settings" aria-label="设置" title="设置"><i data-lucide="settings"></i><span>设置</span></button>
   <button class="primary" id="open" title="打开本地谱" aria-label="打开本地谱"><i data-lucide="folder-open"></i>打开本地谱</button></div>
-  <input type="file" id="pick" accept=".gp,.gp3,.gp4,.gp5,.gpx,.mxl,.musicxml,.xml,.pdf" hidden>
+  <input type="file" id="pick" accept=".gp,.gtp,.gp3,.gp4,.gp5,.gpx,.mxl,.musicxml,.xml,.pdf" hidden>
 </div></header>
 <div id="account-menu" role="group" aria-label="账户菜单" hidden>
   <div class="account-summary"><b aria-hidden="true"></b><div><strong></strong><small></small></div></div>
@@ -209,7 +209,7 @@
         <button id="upload-cloud" class="primary"><i data-lucide="cloud-upload"></i>上传曲谱</button>
       </div>
       <div class="personal-help"><span id="personal-tip"></span><button id="restore-lists" hidden>导入旧版歌单</button><button id="clear-recent" hidden>移除全部记录</button></div>
-      <input type="file" id="cloud-pick" hidden multiple accept=".gp,.gp3,.gp4,.gp5,.gpx,.mxl,.musicxml,.xml,.pdf">
+      <input type="file" id="cloud-pick" hidden multiple accept=".gp,.gtp,.gp3,.gp4,.gp5,.gpx,.mxl,.musicxml,.xml,.pdf">
       <div id="upload-status" role="status" hidden></div>
     </section>
   <section id="hot" hidden>
@@ -252,7 +252,7 @@
       <button id="empty-action" class="primary"></button>
     </div>
   </section>
-  <footer><span>本地打开支持 Guitar Pro 3–8、MusicXML、MXL和 PDF</span><button id="credits">关于与许可</button></footer>
+  <footer><span>本地打开支持 Guitar Pro（含 .gtp）、MusicXML、MXL和 PDF</span><button id="credits">关于与许可</button></footer>
   </div>
 </main>
 <main class="wrap" id="reader" hidden>
@@ -628,11 +628,11 @@
   <nav><button id="submit-new">提交新谱</button><button id="submit-history">投稿记录</button></nav>
   <form id="submit-form">
     <strong id="cloud-original" class="wide" hidden></strong>
-    <label class="wide">原始曲谱 · 最大 12 MiB<input type="file" name="file" required accept=".gp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl,.pdf"></label>
+    <label class="wide">原始曲谱 · 最大 12 MiB<input type="file" name="file" required accept=".gp,.gtp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl,.pdf"></label>
     <label>曲名<input name="title" required maxlength="150"></label>
     <label>原作艺人<input name="author" required maxlength="100"></label>
     <label>主要乐器<select name="instrument"><option>乐队合奏</option><option>木吉他</option><option>电吉他</option><option>钢琴</option><option>贝斯</option><option>鼓</option><option>其他</option></select></label>
-    <label>原谱难度<select name="difficulty"><option value="0">未标注</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+    <p class="hint">审核通过后，系统将自动评估整谱难度。PDF 无法自动评级。</p>
     <label>版本名称<input name="version" maxlength="100"></label>
     <label>本版改编者<input name="arranger" maxlength="100"></label>
     <label>本版制谱者<input name="transcriber" maxlength="100"></label>
@@ -684,7 +684,7 @@
 <dialog class="hub" id="catalog-box" aria-label="管理在线谱库">
  <div class="pref-head"><h2>曲谱管理</h2><button type="button" id="manage-picks">首页精选</button><button type="button" id="catalog-import">批量导入</button><button class="primary" id="catalog-add" type="button">新增曲谱</button><button data-close aria-label="关闭">×</button></div>
  <div id="catalog-states" role="group" aria-label="上架状态">
-  <button data-state="" aria-pressed="true">全部 <b></b></button><button data-state="live">已上架 <b></b></button><button data-state="draft">已下架 <b></b></button><button data-state="trash">回收站 <b></b></button><button data-state="missing" title="作者或来源待补充、无标签或难度待评估">待补资料 <b></b></button>
+  <button data-state="" aria-pressed="true">全部 <b></b></button><button data-state="live">已上架 <b></b></button><button data-state="draft"><span>未上架</span> <b></b></button><button data-state="unlisted" title="曾经上架，现已停止公开展示" hidden>已下架 <b></b></button><button data-state="trash">回收站 <b></b></button><button data-state="missing" title="作者或来源待补充、无标签或难度待评估">待补资料 <b></b></button>
  </div>
  <form id="catalog-search">
   <input name="q" type="search" aria-label="搜索后台曲谱" placeholder="曲名、艺人、拼音或两类标签" maxlength="80">
@@ -698,7 +698,15 @@
  <div id="catalog-tools">
   <label><input type="checkbox" id="catalog-all">本页全选</label><span id="catalog-total"></span>
   <button id="catalog-refresh">刷新</button>
-  <div id="catalog-selection" hidden><b id="catalog-count"></b><button id="catalog-work">歌曲归组</button><button id="catalog-batch">批量编辑</button><button id="catalog-live">上架</button><button id="catalog-draft">下架</button><button id="catalog-trash">移入回收站</button><button id="catalog-restore">恢复</button><button id="catalog-delete" hidden disabled>永久删除</button><button id="catalog-clear">取消选择</button></div>
+  <select hidden form="catalog-search" name="rating" id="catalog-rating-filter" aria-label="评级来源">
+   <option value="">全部评级</option><option value="auto">自动评级</option><option value="manual">人工锁定</option><option value="legacy">历史评级</option><option value="failed">评级失败</option>
+  </select>
+  <button id="rate-all" hidden>全部重评</button>
+  <div id="catalog-selection" hidden><b id="catalog-count"></b><button id="catalog-work">歌曲归组</button><button id="catalog-batch">批量编辑</button><button id="rate-selection" hidden>重评所选</button><button id="accept-ratings" hidden>采用建议</button><button id="catalog-live">上架</button><button id="catalog-draft">下架</button><button id="catalog-trash">移入回收站</button><button id="catalog-restore">恢复</button><button id="catalog-delete" hidden disabled>永久删除</button><button id="catalog-clear">取消选择</button></div>
+ </div>
+ <div id="rating-progress" hidden>
+  <div><progress id="rating-meter" aria-label="曲谱评级进度"></progress><span id="rating-summary" role="status"></span></div>
+  <small id="rating-hint" hidden>历史评级来源不明，原值已保留。筛选「历史评级」，核对并勾选后可采用建议。</small>
  </div>
  <div id="catalog-notice" role="status" hidden></div>
  <div id="catalog-body">
@@ -726,19 +734,21 @@
 </dialog>
 <dialog class="hub" id="import-box" aria-label="批量导入曲谱">
  <div class="pref-head"><h2>批量导入曲谱</h2><button data-close aria-label="关闭">×</button></div>
- <p>选择一份 .riffpack 曲库包，或多选 Guitar Pro、MusicXML、MXL、PDF 原谱。每批最多 100 首，原谱共 12 MiB。</p>
- <label>选择文件并上传预览<input id="import-files" type="file" multiple accept=".riffpack,.gp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl,.pdf"></label>
- <p>预览不会入库。默认全部存为草稿，单独选择的原谱需在导入后补充作者、来源和分类。</p>
+ <p>可一次选择多个 .riffpack 曲库包和 Guitar Pro、MusicXML、MXL、PDF 原谱。系统自动分批，单份原谱不超过 12 MiB。</p>
+ <label>选择文件并上传预览<input id="import-files" type="file" multiple accept=".riffpack,.gp,.gtp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl,.pdf"></label>
+ <p>预览不会入库。默认存为未上架的草稿，单独选择的原谱需在导入后补充作者、来源和分类。</p>
  <div id="import-rows"></div>
+ <progress id="import-progress" aria-label="导入批次进度" hidden></progress>
  <p id="import-summary" role="status"></p>
  <label class="shelf-check" hidden><input id="import-tags" type="checkbox"><span id="import-tags-note"></span></label>
  <label class="shelf-check" hidden><input id="import-publish" type="checkbox"><span id="import-ready"></span></label>
+ <button id="import-pause" type="button" hidden>本批完成后暂停</button>
  <button class="primary" id="import-submit" disabled>确认导入</button>
 </dialog>
 <dialog class="hub" id="entry-box" aria-labelledby="entry-heading">
  <div class="pref-head"><h2 id="entry-heading">新增曲谱</h2><button data-close aria-label="关闭">×</button></div>
  <form id="entry-form">
-  <label>原谱文件 · 上限 12 MB<input type="file" name="file" accept=".gp,.gp3,.gp4,.gp5,.gpx,.mxl,.xml,.musicxml,.pdf"></label>
+  <label>原谱文件 · 上限 12 MB<input type="file" name="file" accept=".gp,.gtp,.gp3,.gp4,.gp5,.gpx,.mxl,.xml,.musicxml,.pdf"></label>
   <label>曲名<input name="title" required maxlength="150"></label>
   <label>原作艺人<input name="author" required maxlength="100"></label>
   <label>版本名称<input name="version" placeholder="如 指弹独奏版" maxlength="100"></label>
@@ -746,6 +756,7 @@
   <label>本版制谱者<input name="transcriber" maxlength="100" placeholder="未确认可留空"></label>
   <label>分类<select name="instrument"><option>乐队合奏</option><option>木吉他</option><option>电吉他</option><option>钢琴</option><option>贝斯</option><option>鼓</option><option>其他</option></select></label>
   <label>原谱难度<select name="difficulty"><option value="0">待评估</option><option value="1">入门</option><option value="2">基础</option><option value="3">进阶</option><option value="4">高阶</option><option value="5">挑战</option></select></label>
+  <small id="entry-rating-hint" hidden>选择具体难度将锁定该评级。改用自动评级后，算法升级时会重新计算。</small>
   <label>来源 · 仅管理员可见<input name="source" required maxlength="100"></label>
   <label>曲谱标签<input name="tags" maxlength="150" placeholder="指弹，木吉他，日语"></label>
   <p>曲谱标签公开显示，可用于筛选。别名和作品名请在「歌曲管理」填写关联标签。</p>

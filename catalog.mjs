@@ -1,10 +1,11 @@
+import {createRegrading} from './regrade.mjs';
 import {createWorks} from './works.mjs';
 import {catalogSearch} from './search.mjs';
 import {validateScore} from './safety.mjs';
 export {validateScore};
 // Both library entries and personal uploads share the content-addressed media store.
 // A public ID never changes bytes: recordings and annotations refer to that exact score.
-export function createCatalog({access,db,one,all,run,transaction,fail,check,label,key,hash,media,cleanup}){
+export function createCatalog({access,db,one,all,run,transaction,fail,check,label,key,hash,media,cleanup,rater}){
   db.exec(`
     CREATE TABLE IF NOT EXISTS catalog(
       id TEXT PRIMARY KEY,sha TEXT UNIQUE NOT NULL REFERENCES score_bytes(sha),ext TEXT NOT NULL,
@@ -33,10 +34,28 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
       song TEXT PRIMARY KEY REFERENCES catalog(id) ON DELETE CASCADE,trashed INTEGER NOT NULL DEFAULT 0,
       version TEXT NOT NULL DEFAULT '',arranger TEXT NOT NULL DEFAULT '',transcriber TEXT NOT NULL DEFAULT '',
       added INTEGER NOT NULL DEFAULT 0, clicks INTEGER NOT NULL DEFAULT 0);
-      CREATE TRIGGER IF NOT EXISTS catalog_profile AFTER INSERT ON catalog BEGIN
-        INSERT INTO catalog_detail(song,added) VALUES(new.id,unixepoch('subsec')*1000); END;
       INSERT OR IGNORE INTO catalog_detail(song,added) SELECT c.id,
         COALESCE((SELECT min(at) FROM catalog_log WHERE song=c.id AND operation IN ('import','create','approve')),0) FROM catalog c;`);
+    // Permanent deletion ends a publication history, even if the same ID is imported again.
+    if(!one("SELECT 1 FROM pragma_table_info('catalog_detail') WHERE name='ever_live'")){
+      db.exec(`ALTER TABLE catalog_detail ADD COLUMN ever_live INTEGER NOT NULL DEFAULT 0;
+        UPDATE catalog_detail AS v SET ever_live=1
+        WHERE song IN (SELECT id FROM catalog WHERE active=1) OR EXISTS(
+          SELECT 1 FROM catalog_log l WHERE l.song=v.song AND l.rowid>COALESCE(
+            (SELECT max(d.rowid) FROM catalog_log d WHERE d.song=v.song AND d.operation='delete'),0)
+          AND (l.operation IN ('publish','hide','approve','feature') OR
+            CASE WHEN json_valid(l.detail) THEN
+              json_extract(l.detail,'$.active')=1 OR
+              1 IN (json_extract(l.detail,'$.detail.active[0]'),json_extract(l.detail,'$.detail.active[1]')) OR
+              'live' IN (json_extract(l.detail,'$.detail.state[0]'),json_extract(l.detail,'$.detail.state[1]'))
+            END));
+        DROP TRIGGER IF EXISTS catalog_profile;`);
+    }
+    db.exec(`CREATE TRIGGER IF NOT EXISTS catalog_profile AFTER INSERT ON catalog BEGIN
+        INSERT INTO catalog_detail(song,added,ever_live) VALUES(new.id,unixepoch('subsec')*1000,new.active); END;
+      CREATE TRIGGER IF NOT EXISTS catalog_published AFTER UPDATE OF active ON catalog
+        WHEN new.active=1 AND old.active=0 BEGIN
+        UPDATE catalog_detail SET ever_live=1 WHERE song=new.id AND ever_live=0; END;`);
     if(!one("SELECT 1 FROM sqlite_master WHERE name='playlist_migrated'")){
       db.exec(`INSERT OR IGNORE INTO cloud_scores
         SELECT o.uid,c.id,0 FROM organizers o,json_each(o.body,'$.groups') g,json_each(g.value,'$.ids') i
@@ -44,6 +63,7 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
         CREATE TABLE playlist_migrated(version INTEGER);`);
     }
   });
+  const ratings=createRegrading({db,one,run,transaction,hash,media,rater,check,fail});
   const creditKeys=['version','arranger','transcriber'];
   const details=id=>one('SELECT * FROM catalog_detail WHERE song=?',id);
   function credits(id,data){
@@ -61,10 +81,11 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
   }
   const get=id=>one('SELECT * FROM catalog WHERE id=?',id);
   const visible=id=>!!one('SELECT 1 FROM catalog WHERE id=? AND active=1',id);
+  const stateOf=(active,trashed,everLive)=>trashed?'trash':active?'live':everLive?'unlisted':'draft';
   const meta=({source,...r},staff=false)=>{
-    const {trashed,version,arranger,transcriber,added,clicks}=details(r.id);
-    return {...r,...(staff?{source}:{}),version,arranger,transcriber,added,clicks,
-      state:trashed?'trash':r.active?'live':'draft',unavailable:!!trashed,catalog:true,filename:r.title+'.'+r.ext};
+    const {trashed,ever_live,version,arranger,transcriber,added,clicks}=details(r.id);
+    return {...r,...(staff?{source,rating:ratings.info(r.id)}:{}),version,arranger,transcriber,added,clicks,
+      state:stateOf(r.active,trashed,ever_live),unavailable:!!trashed,catalog:true,filename:r.title+'.'+r.ext};
   };
   const canOpen=(uid,id)=>!!one(`SELECT 1 FROM catalog c JOIN catalog_detail d ON c.id=d.song WHERE c.id=? AND d.trashed=0
     AND (c.active=1 OR EXISTS(SELECT 1 FROM cloud_scores WHERE song=c.id AND uid=?))`,id,uid);
@@ -78,6 +99,7 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
   const pickKey=rows=>hash(Buffer.from(JSON.stringify(rows.map(r=>[r.id,r.revision]))));
   function browse(data,staff=false){
     const result=query(data,staff);
+    if(staff&&data.stats===true)result.ratingStatus=ratings.summary();
     if(data.featured===true){
       result.featured=picks();
       if(staff)result.featureKey=pickKey(result.featured);
@@ -116,7 +138,7 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
   function fields(data){
     const title=label(data.title,150),author=label(data.author,100),instrument=label(data.instrument,24),
       source=label(data.source,100),tags=scoreTags(data.tags);
-    const {difficulty}=data;
+    const {difficulty=0}=data;
     check(Number.isInteger(difficulty)&&difficulty>=0&&difficulty<=5);
     check(['乐队合奏','木吉他','电吉他','钢琴','贝斯','鼓','其他'].includes(instrument));
     return {title,author,instrument,source,difficulty,tags};
@@ -124,7 +146,7 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
   function incomplete({author,source}){
     return author==='待补充'||source==='手动导入'||source==='待补充';
   }
-  function importPack(me,options,raw,now){
+  async function importPack(me,options,raw,now,{rate,guard}){
     const {preview,publish,confirmed}=options;
     check(typeof preview==='boolean'&&typeof publish==='boolean','请选择导入方式');
     if(!preview&&publish)check(confirmed===true,'请先确认上架授权');
@@ -134,6 +156,7 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
     const refresh=options.refreshTags===true;
     if(refresh)check(!preview&&me.id===options.account,'请先核对当前管理员账号');
     let total=0;
+    const checked=[];
     for(const item of pack.items){
       check(item&&typeof item==='object'&&typeof item.file==='string'&&typeof item.ext==='string','曲库包缺少原件或格式');
       const info=fields(item);
@@ -149,13 +172,27 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
       validateScore(bytes,ext,check);
       const id=item.id??'import-'+sha;
       check(typeof id==='string'&&/^[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/.test(id),'曲目编号无效');
+      checked.push({item,id,info,bytes,ext,bpm,tracks,sha,searchTags:works.parseTags(item.searchTags)});
+    }
+    // Do no work on preview or duplicates. Apply all DB-dependent decisions again
+    // after parsing, so a concurrent edit or delete cannot silently be overwritten.
+    const levels=new Map();
+    if(!preview){
+      const deadline=Date.now()+75000;
+      for(const {info,bytes,sha,ext} of checked){
+        if(info.difficulty||ext==='pdf'||levels.has(sha)||one('SELECT 1 FROM catalog WHERE sha=?',sha))continue;
+        if(Date.now()>deadline)fail(503,'本次评级耗时过长，请分批导入');
+        levels.set(sha,await rate(bytes,ext,sha));
+      }
+      guard();
+    }
+    for(const {item,id,info,bytes,ext,bpm,tracks,sha,searchTags} of checked){
       const old=get(id);
       const removed=!old&&one("SELECT detail FROM catalog_log WHERE song=? AND operation='delete' ORDER BY rowid DESC LIMIT 1",id);
       const prior=removed?JSON.parse(removed.detail):null;
       if(prior&&prior.sha!==sha)fail(409,'此编号曾用于不同原谱，请更换编号 · '+info.title);
       if(old&&old.sha!==sha||ids.has(id)&&ids.get(id)!==sha)fail(409,'曲目编号冲突，未导入 · '+info.title);
       ids.set(id,sha);
-      const searchTags=works.parseTags(item.searchTags);
       const existing=old||one('SELECT * FROM catalog WHERE sha=?',sha);
       const skip=!!existing||seen.has(sha);
       // A tag refresh is opt-in and only matches the exact original tag set and source bytes.
@@ -164,8 +201,14 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
       if(canRefresh)updates.push({id:existing.id,revision:existing.revision,previous:existing.tags,tags:info.tags,searchTags});
       seen.add(sha);
       const review=item.review!==false||incomplete(info);
-      rows.push({title:info.title,author:info.author,source:info.source,ext,skip,review,canRefresh,tags:info.tags,searchTags});
-      if(!skip)pending.push({...info,id,sha,revision:(prior?.revision??0)+1,bytes,ext,bpm,tracks,searchTags,active:publish&&!review});
+      const manual=!!info.difficulty;
+      if(!preview&&!skip&&!manual&&ext!=='pdf'){
+        if(!levels.has(sha))fail(409,'曲库已变化，请重新预览');
+        info.difficulty=levels.get(sha);
+      }
+      rows.push({title:info.title,author:info.author,source:info.source,ext,skip,review,canRefresh,tags:info.tags,searchTags,
+        difficulty:existing?.difficulty??info.difficulty});
+      if(!skip)pending.push({...info,manual,id,sha,revision:(prior?.revision??0)+1,bytes,ext,bpm,tracks,searchTags,active:publish&&!review});
     }
     const refreshKey=updates.length?hash(Buffer.from(JSON.stringify(updates))):null;
     if(refresh&&(!refreshKey||options.refreshKey!==refreshKey))fail(409,'标签或曲谱已变化，请重新预览');
@@ -175,6 +218,7 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
       pending.forEach(({id,sha,revision,bytes,ext,title,author,instrument,source,difficulty,bpm,tracks,tags,active},i)=>{
         store(bytes,ext,sha);
         run('INSERT INTO catalog VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,sha,ext,title,author,instrument,source,difficulty,bpm,tracks,tags,+active,rank+1+i,revision);
+        ratings.initial(id,difficulty,pending[i].manual);
         credits(id,pending[i]);
         run('INSERT INTO catalog_log VALUES(?,?,?,?,?)',me.id,id,'import',now,JSON.stringify({title,source,active,confirmed:active===true}));
       });
@@ -184,7 +228,8 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
       }
       works.importTags(refresh?[...pending,...updates]:pending);
     });
-    return {tagSchema:2,refreshKey,canRefresh:updates.length,refreshed:refresh?updates.length:0,preview,items:rows,added:pending.length,skipped:rows.length-pending.length,published:pending.filter(r=>r.active).length};
+    return {tagSchema:2,autoRated:pending.filter(r=>levels.get(r.sha)>0).length,
+      unrated:pending.filter(r=>!r.difficulty).length,refreshKey,canRefresh:updates.length,refreshed:refresh?updates.length:0,preview,items:rows,added:pending.length,skipped:rows.length-pending.length,published:pending.filter(r=>r.active).length};
   }
   function batch(me,data,now){
     const {items,patch,confirmed}=data;
@@ -192,7 +237,7 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
     check(Array.isArray(items)&&items.length>0&&items.length<=100,'每次可整理 1 至 100 首');
     const allowed=['instrument','author','source','difficulty','tags','active','state'];
     check(patch&&typeof patch==='object'&&Object.keys(patch).length&&Object.keys(patch).every(k=>allowed.includes(k)));
-    if('state' in patch)check(Object.keys(patch).length===1&&['draft','live','trash'].includes(patch.state)&&confirmed===true,'请确认状态变更');
+    if('state' in patch)check(Object.keys(patch).length===1&&['draft','unlisted','live','trash','restore'].includes(patch.state)&&confirmed===true,'请确认状态变更');
     if('active' in patch)check(typeof patch.active==='boolean'&&confirmed===true,'请确认上下架影响及发布权限');
     if('tags' in patch)label(patch.tags,150);
     const seen=new Set();
@@ -204,8 +249,11 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
         seen.add(id);
         const old=get(id);
         if(!old||old.revision!==ref.revision)fail(409,'《'+(old?.title||id)+'》已变化，整批未保存，请刷新后重选');
-        const trash=!!details(id).trashed;
-        if(trash&&patch.state!=='draft')fail(409,'请先从回收站恢复到下架状态');
+        const {trashed,ever_live}=details(id);
+        // Older clients send "draft" for both withdrawal and restoration.
+        if(trashed&&!['restore','draft'].includes(patch.state))fail(409,'请先从回收站恢复');
+        if(!trashed&&patch.state==='restore')fail(409,'只能恢复回收站中的曲谱');
+        if(patch.state==='unlisted'&&!ever_live)fail(409,'未上架的曲谱无需下架');
         const next={...old,...patch};
         if(patch.state)next.active=patch.state==='live';
         if('tags' in patch){
@@ -218,10 +266,19 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
         }
         const info=fields(next),active=+next.active;
         if(active&&!old.active)check(!incomplete(info),'请先补齐《'+old.title+'》的作者和来源');
-        const values={...info,active,state:patch.state};
-        old.state=trash?'trash':old.active?'live':'draft';
+        const values={...info,active,state:stateOf(active,patch.state==='trash',ever_live)};
+        old.state=stateOf(old.active,trashed,ever_live);
         if(patch.state)run('UPDATE catalog_detail SET trashed=? WHERE song=?',+(patch.state==='trash'),id);
         const keys=Object.keys(patch).filter(k=>old[k]!==values[k]);
+        if('difficulty' in patch){
+          const mode=patch.difficulty?'manual':'auto';
+          if(!patch.difficulty)info.difficulty=old.difficulty;
+          if(!patch.difficulty||ratings.info(id)?.mode!==mode){
+            ratings.setMode(id,mode,me.id);
+            if(!keys.includes('difficulty'))keys.push('difficulty');
+          }
+        }
+        if(trashed)ratings.stale(id);
         if(!keys.length)continue;
         run('UPDATE catalog SET author=?,source=?,instrument=?,difficulty=?,tags=?,active=?,revision=revision+1 WHERE id=?',
           info.author,info.source,info.instrument,info.difficulty,info.tags,active,id);
@@ -287,8 +344,11 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
     });
     return {preview,blocked,impact,impactKey:impactHash,changed:preview?0:selected.size,reclaimed};
   }
-  function edit(action,me,data,raw,now){
+  async function edit(action,me,data,raw,now,grading){
     if(!me?.admin)fail(403,'仅平台管理员可管理曲库');
+    if(action==='catalog-rating-status')return ratings.status();
+    if(action==='catalog-regrade')return ratings.start(me,data);
+    if(action==='catalog-accept-ratings')return ratings.applyLegacy(me,data);
     if(action==='catalog-feature')return setPicks(me,data,now);
     if(action==='catalog-work')return works.update(me,data,now);
     if(action==='catalog-credits'){
@@ -322,7 +382,7 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
       });
       return browse({id},true).items[0];
     }
-    if(action==='catalog-import')return importPack(me,data,raw,now);
+    if(action==='catalog-import')return importPack(me,data,raw,now,grading);
     if(action==='catalog-delete')return removeDrafts(me,data,now);
     if(action==='catalog-batch')return batch(me,data,now);
     if(action==='catalog-admin')return browse(data,true);
@@ -331,24 +391,34 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
     if(old&&details(id).trashed)fail(409,'请先恢复回收站曲谱');
     if(!create&&!old)fail(404,'未找到曲谱');
     if(old&&old.revision!==data.revision)fail(409,'曲谱已变化，请刷新后重试');
-    const {title,author,instrument,source,difficulty,tags}=fields(data);
+    const {title,author,instrument,source,tags,difficulty=0}=fields({...data,difficulty:data.difficulty??old?.difficulty??0});
     const {active}=data;
     check(typeof active==='boolean');
     if(active&&!old?.active){
       check(data.confirmed===true,'请确认已获得发布权限');
       check(!incomplete({author,source}),'请补齐作者和来源后再上架');
     }
+    const ext=data.ext,sha=create?hash(raw):old.sha;
+    let level=difficulty;
+    if(create){
+      validateScore(raw,ext,check);
+      if(one('SELECT 1 FROM catalog WHERE sha=?',sha))fail(409,'曲库中已有该原谱，请编辑已有条目');
+      if(!level)level=await grading.rate(raw,ext,sha);
+      grading.guard();
+    }
     transaction(()=>{
       if(create){
-        const ext=data.ext,sha=hash(raw);
-        validateScore(raw,ext,check);
         if(one('SELECT 1 FROM catalog WHERE sha=?',sha))fail(409,'曲库中已有该原谱，请编辑已有条目');
         store(raw,ext,sha);
         run('INSERT INTO catalog VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)',id,sha,ext,title,author,instrument,source,
-          difficulty,null,null,tags,+active,-now);
+          level,null,null,tags,+active,-now);
+        ratings.initial(id,level,!!difficulty);
       }else{
+        // Older clients echo the current grade even on unrelated edits.
+        if(data.difficulty!==undefined&&(difficulty!==old.difficulty||data.setRating===true))
+          ratings.setMode(id,difficulty?'manual':'auto',me.id);
         run('UPDATE catalog SET title=?,author=?,instrument=?,source=?,difficulty=?,tags=?,active=?,revision=revision+1 WHERE id=?',
-          title,author,instrument,source,difficulty,tags,+active,id);
+          title,author,instrument,source,difficulty||old.difficulty,tags,+active,id);
       }
       credits(id,data);
       run('INSERT INTO catalog_log VALUES(?,?,?,?,?)',me.id,id,create?'create':old.active===+active?'edit':active?'publish':'hide',now,JSON.stringify({title,source,active,confirmed:active===true}));
@@ -398,5 +468,5 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
     });
     return {ok:true};
   }
-  return {get,visible,credits,canOpen,meta,browse,edit,cloud,store,fields,pin};
+  return {get,visible,credits,canOpen,meta,browse,edit,cloud,store,fields,pin,initialRating:ratings.initial,close:ratings.close};
 }

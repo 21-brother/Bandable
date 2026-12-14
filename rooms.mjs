@@ -140,13 +140,15 @@ function updateJam(room,member,data,now) {
 export function createRooms({turn=null,lan=false,inviteHost='',publicOrigin='',clock=Date.now,redeem=()=>null,enabled=()=>true}={}) {
   function participant(data){
     if(data.pass!==undefined){
-      const name=redeem(data.pass);
-      if(!name)fail(401,'排练身份已过期，请重新加入');
-      return name;
+      const user=redeem(data.pass);
+      if(!user&&enabled())fail(401,'排练身份已过期，请重新加入');
+      if(!user)fail(403,'排练室暂未开放');
+      return user;
     }
+    if(!enabled())fail(403,'排练室暂未开放');
     const name=clean(data.name,20).normalize('NFKC').replace(/[\p{Cc}\p{Cf}#]/gu,'').trim();
     if(!name)fail(400,'请填写访客昵称');
-    return '访客 · '+name;
+    return {name:'访客 · '+name};
   }
   const rooms=new Map();
   function route(relay) {
@@ -181,7 +183,9 @@ export function createRooms({turn=null,lan=false,inviteHost='',publicOrigin='',c
   let generation=0;
   async function handle(req,res,path) {
     const epoch=generation;
-    const ensureOpen=()=>{if(epoch!==generation||!enabled())fail(403,'排练室暂未开放');};
+    const ensureOpen=member=>{
+      if((epoch!==generation||!enabled())&&!member?.staff?.())fail(403,'排练室暂未开放');
+    };
     res.setHeader('Cache-Control','no-store');
     res.setHeader('Cross-Origin-Resource-Policy','same-origin');
     res.setHeader('X-Content-Type-Options','nosniff');
@@ -193,40 +197,45 @@ export function createRooms({turn=null,lan=false,inviteHost='',publicOrigin='',c
       const origin=publicOrigin||((req.socket?.encrypted?'https://':'http://')+req.headers.host);
       if(req.method!=='POST'||req.headers['x-riffroom']!=='1' ||
           (req.headers.origin && req.headers.origin!==origin)) fail(403,'请从乐队有谱页面进入排练室');
-      ensureOpen();
       const peer=req.socket?.remoteAddress||'loopback';
       if(path==='/rooms/create')takeBudget('create:'+peer,12,12);
       else if(path.endsWith('/join'))takeBudget('join:'+peer,40,60);
       else takeBudget('room:'+peer,1200,36000);
       expire();
-      if(path==='/rooms/info') return json({lan,inviteHost,publicOrigin,relay:!!turn});
+      if(path==='/rooms/info'){
+        if(!enabled()){
+          const body=JSON.parse((await read(req,4096)).toString()||'{}');
+          ensureOpen(participant(body));
+        }
+        return json({lan,inviteHost,publicOrigin,relay:!!turn});
+      }
       if(path==='/rooms/create') {
         const body=JSON.parse((await read(req,4096)).toString());
-        ensureOpen();
+        const identity=participant(body);
+        ensureOpen(identity);
         const relay=body.relay===true;
         if(relay && !turn) fail(409,'此服务尚未配置 TURN 中继');
-        const name=participant(body);
         if(rooms.size>=8) fail(503,'排练室已满，请稍后再试');
         let id=code();
         while(rooms.has(id)) id=code();
-        const key=token(),host={uid:code(),host:true,name,part:'',seen:clock()};
+        const key=token(),host={uid:code(),host:true,...identity,part:'',seen:clock()};
         rooms.set(id,{relay,clips:new Map(),revision:0,song:null,host,members:new Map([[key,host]]),start:0,state:null});
         return json({id,key,route:route(relay)});
       }
       const [,id,action]=/^\/rooms\/([A-Z2-9]{8})\/(join|score|stage|extra|publish|sync|leave|signal|check|probe|clip|retain|discard)$/.exec(path)??[];
       const data=['publish','retain','stage'].includes(action)?null:JSON.parse((await read(req,['signal','probe'].includes(action)?24576:4096)).toString()||'{}');
-      ensureOpen();
       const room=rooms.get(id);
+      const key=req.headers.authorization?.replace(/^Bearer /,'');
+      const member=room?.members.get(key);
+      const joining=action==='join'?participant(data):null;
+      ensureOpen(joining||member);
       if(!room) fail(404,'房间不存在或已经解散，请检查房间号。');
       if(action==='join') {
         if(room.members.size>=12) fail(409,'房间已满（12 人）');
-        const name=participant(data);
-        const key=token();
-        room.members.set(key,{uid:code(),invited:false,host:false,name,part:'',seen:clock()});
-        return json({id,key,route:route(room.relay)});
+        const ticket=token();
+        room.members.set(ticket,{uid:code(),invited:false,host:false,...joining,part:'',seen:clock()});
+        return json({id,key:ticket,route:route(room.relay)});
       }
-      const key=req.headers.authorization?.replace(/^Bearer /,'');
-      const member=room.members.get(key);
       if(!member) fail(403,'已离开排练室，请重新加入。');
       takeBudget('member:'+key,100,1800);
       if(['publish','retain','stage','score','clip'].includes(action))takeBudget('media:'+key,30,60);
@@ -252,6 +261,7 @@ export function createRooms({turn=null,lan=false,inviteHost='',publicOrigin='',c
         if(!take || take.jam!==meta.jam || !Number.isFinite(meta.at) || meta.at<0 || meta.at>86400000)
           fail(403,'没有可记录的演奏');
         const bytes=await receive(req,16*1024*1024);
+        ensureOpen(member);
         if(!bytes.length || rooms.get(id)!==room || room.members.get(key)!==member || (practice?(room.revision!==meta.revision||room.jam):take!==member.lastTake))
           fail(409,'房间状态已变化');
         validateAudio(bytes);
@@ -311,7 +321,8 @@ export function createRooms({turn=null,lan=false,inviteHost='',publicOrigin='',c
       if(action==='stage'){
         if(!member.host)fail(403,'仅房主可上传精校数据');
         const raw=await receive(req,maxExtra);
-        ensureOpen();
+        ensureOpen(member);
+        if(rooms.get(id)!==room||room.host!==member)fail(409,'房间状态已变化');
         try{
           const extra=JSON.parse(raw.toString());
           room.staged={id:token(),extra:validateExtra(extra,extra.sha256)};
@@ -327,12 +338,14 @@ export function createRooms({turn=null,lan=false,inviteHost='',publicOrigin='',c
         if(room.uploading) fail(409,'正在切换曲谱');
         const meta=JSON.parse(decodeURIComponent(req.headers['x-score']??'{}'));
         const title=clean(meta.title,100),ext=clean(meta.ext,10);
-        if(!title||!['gp','gp3','gp4','gp5','gpx','mxl','xml','musicxml'].includes(ext)) fail(400,'请选择可播放的曲谱');
+        if(!title||!['gp','gtp','gp3','gp4','gp5','gpx','mxl','xml','musicxml'].includes(ext)) fail(400,'请选择可播放的曲谱');
         if(!Number.isInteger(meta.trackCount) || meta.trackCount<1 || meta.trackCount>4096) fail(400,'轨道数量无效，请刷新后重试。');
         if(meta.revision!==room.revision) fail(409,'曲谱已更新，请重新选择');
         let bytes;
         room.uploading=true;
         try{bytes=await receive(req,limit);}finally{room.uploading=false;}
+        ensureOpen(member);
+        if(room.host!==member)fail(409,'房主已变更');
         if(!bytes.length) fail(400,'曲谱为空');
         const sha=createHash('sha256').update(bytes).digest('hex');
         if(meta.extra && (meta.extra!==room.staged?.id || room.staged.extra.sha256!==sha))
@@ -402,6 +415,26 @@ export function createRooms({turn=null,lan=false,inviteHost='',publicOrigin='',c
       if(!res.headersSent) json({error:err.status?err.message:'无效的房间请求'},err.status||400);
     }
   }
-  handle.closeAll=()=>{generation++;rooms.clear();};
+  handle.restrictToStaff=()=>{
+    generation++;
+    expire();
+    for(const [id,room] of rooms){
+      for(const [key,m] of room.members){
+        if(m.staff?.())continue;
+        if(room.jam?.leader===m)endJam(room);
+        leaveCheck(room,m);
+        forget(room,m);
+        room.members.delete(key);
+        for(const other of room.members.values())other.signals?.delete(m.voice);
+      }
+      if(!room.members.size){rooms.delete(id);continue;}
+      if(![...room.members.values()].includes(room.host)){
+        endCheck(room);
+        room.staged=null;
+        room.host=[...room.members.values()].sort((a,b)=>b.seen-a.seen)[0];
+        room.host.host=true;
+      }
+    }
+  };
   return handle;
 }

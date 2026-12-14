@@ -12,7 +12,7 @@ export function createSubmissions({db,one,all,run,transaction,fail,check,label,k
     CREATE INDEX IF NOT EXISTS review_queue ON submissions(state,created);
     CREATE INDEX IF NOT EXISTS score_review ON submissions(score);
     CREATE TABLE IF NOT EXISTS submission_credits(id TEXT PRIMARY KEY REFERENCES submissions(id) ON DELETE CASCADE,version TEXT,arranger TEXT,transcriber TEXT);`);
-  return function submission(action,me,d,bytes,now){
+  return async function submission(action,me,d,bytes,now,grading){
     if(!me)fail(401,'请先登录');
     const uid=me.id;
     if(d.account!==uid)fail(409,'账号已变化，请刷新后重试');
@@ -25,7 +25,7 @@ export function createSubmissions({db,one,all,run,transaction,fail,check,label,k
     }
     if(action==='submit-score'){
       take('submission:'+uid,8,2);
-      const {title,author,instrument,difficulty,source,tags}=library.fields({...d,tags:''});
+      const {title,author,instrument,difficulty,source,tags}=library.fields({...d,tags:'',difficulty:0});
       const credit=['version','arranger','transcriber'].map(k=>d[k]?label(d[k],100):'');
       check(['original','licensed','public-domain'].includes(d.rights)&&d.confirmed===true,'请说明来源并确认分享权限');
       const evidence=label(d.evidence,600);
@@ -57,15 +57,23 @@ export function createSubmissions({db,one,all,run,transaction,fail,check,label,k
       check(['approved','rejected'].includes(state)&&d.sha===row.sha,'请核对本次审核的原件');
       if(row.uid===uid)fail(403,'不能审核本人的投稿，请由另一名管理员处理');
     }
-    let score=null;
+    let score=null,level=0;
+    if(state==='approved'){
+      check(d.confirmed===true,'请确认已核对来源及授权');
+      const original=media.read('scores',one('SELECT * FROM score_bytes WHERE sha=?',row.sha));
+      validateScore(original,row.ext);
+      level=await grading.rate(original,row.ext,row.sha);
+      grading.guard();
+    }
     transaction(()=>{
       if(state==='approved'){
-        check(d.confirmed===true,'请确认已核对来源及授权');
+        if(!one("SELECT 1 FROM submissions WHERE id=? AND state='pending' AND sha=?",id,row.sha))
+          fail(409,'该投稿已经处理，请刷新');
         if(one('SELECT 1 FROM bans WHERE uid=?',row.uid))fail(409,'该投稿人已被封禁');
         if(one('SELECT 1 FROM catalog WHERE sha=?',row.sha))fail(409,'原谱已经入库，请驳回重复投稿');
-        validateScore(media.read('scores',one('SELECT * FROM score_bytes WHERE sha=?',row.sha)),row.ext);
         score='score:'+key();
-        run('INSERT INTO catalog VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)',score,row.sha,row.ext,row.title,row.author,row.instrument,row.source,row.difficulty,null,null,row.tags,1,-now);
+        run('INSERT INTO catalog VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,1)',score,row.sha,row.ext,row.title,row.author,row.instrument,row.source,level,null,null,row.tags,1,-now);
+        library.initialRating(score,level,false);
         const credit=one('SELECT * FROM submission_credits WHERE id=?',id);
         if(credit)library.credits(score,credit);
         run('INSERT INTO catalog_log VALUES(?,?,?,?,?)',uid,score,'approve',now,JSON.stringify({submission:id,title:row.title,source:row.source}));

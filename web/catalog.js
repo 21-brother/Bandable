@@ -9,10 +9,10 @@ function node(tag,text,style){
 }
 export function catalogAdmin({request,button,open,run,saveFile,updated}){
   const box=el('catalog-box'),form=el('entry-form'),fields=form.elements,search=el('catalog-search');
-  const rows=el('catalog-items'),nav=el('catalog-nav'),limit=20,notice=el('catalog-notice');
+  const rows=el('catalog-items'),nav=el('catalog-nav'),notice=el('catalog-notice');
   const batch=el('batch-form'),all=el('catalog-all'),selected=new Map(),tabs=el('catalog-states').children;
   let account=null,current=null,generation=0,offset=0,page=[],state='',mode='',params={},epoch=0;
-  let musicEnabled=false,inspection=0;
+  let musicEnabled=false,inspection=0,splitStates=false;
   const profiles=workEditor({request,open,account:()=>account,saved});
   el('catalog-work').onclick=()=>profiles.edit([...selected.values()],musicEnabled);
   let sourceRequest=null,sourceKey='',timer;
@@ -22,6 +22,81 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
       batch.elements[key].append(opt.cloneNode(true));
     }
   }
+  const keepGrade=new Option('保留当前评级','');
+  fields.difficulty.append(keepGrade);
+  let ratingStatus=null,pollTimer,pollId=0;
+  const ratingFilter=el('catalog-rating-filter'),progress=el('rating-progress');
+  const gradeName=n=>n?fields.difficulty.options[n]?.text:'待评估';
+  function eligible(item){
+    return item.state!=='trash'&&item.ext!=='pdf'&&item.rating&&item.rating.mode!=='manual';
+  }
+  function suggested(item){
+    return eligible(item)&&item.rating.mode==='legacy'&&!item.rating.failed&&item.rating.suggestion&&
+      item.rating.version===ratingStatus?.algorithm;
+  }
+  function ratingActions(){
+    const items=[...selected.values()];
+    el('rate-selection').hidden=!ratingStatus;
+    el('rate-selection').disabled=!!ratingStatus?.running||!items.some(eligible);
+    const count=items.filter(suggested).length;
+    el('accept-ratings').hidden=!count;
+    el('accept-ratings').disabled=!!ratingStatus?.running;
+    el('accept-ratings').textContent='采用建议 · '+count;
+    for(const button of rows.querySelectorAll('.rate-one'))button.disabled=!!ratingStatus?.running;
+  }
+  function stopPoll(){pollId++;clearTimeout(pollTimer);}
+  box.addEventListener('close',stopPoll);
+  function showRating(s){
+    stopPoll();
+    ratingStatus=s;
+    el('rate-all').hidden=ratingFilter.hidden=!s;
+    el('rate-all').disabled=!!s?.running;
+    ratingActions();
+    progress.hidden=!s?.total;
+    if(!s?.total)return;
+    const {running,done,total,changed,suggested:count,failed,skipped}=s;
+    const meter=el('rating-meter');
+    meter.max=total;meter.value=done;meter.hidden=!running;
+    el('rating-summary').textContent=[(running?'正在评级 ':'上次评级 ')+done+' / '+total,
+      '更新 '+changed+' 份',count?'历史建议 '+count+' 份':'',failed?'失败 '+failed+' 份，保留原值':'',
+      skipped?'跳过 '+skipped+' 份':''].filter(Boolean).join('　');
+    el('rating-hint').hidden=!count||s.unreviewed===false;
+    if(!running)return;
+    const token=pollId;
+    pollTimer=setTimeout(async()=>{
+      try{
+        const next=await request('catalog-rating-status');
+        if(token!==pollId||!box.open)return;
+        showRating(next);
+        if(!next.running){
+          sourceRequest=null;
+          if(!selected.size)await load(offset);
+          else message('评级完成。请刷新并重新选择需要操作的曲谱。');
+          if(next.changed)await updated();
+        }
+      }catch{
+        if(token===pollId&&box.open)message('暂时无法获取评级进度，点击刷新重试。');
+      }
+    },1200);
+  }
+  async function regrade(items){
+    const session=epoch,scope=items?'selected':'all';
+    const targets=items?.filter(eligible).map(({id,revision})=>({id,revision}));
+    if(!items&&!confirm('重新评估回收站以外的全部曲谱？人工锁定、PDF 和回收站将跳过。历史评级只生成建议。'))return;
+    const status=await request('catalog-regrade',{account,scope,items:targets,confirmed:!items});
+    if(session!==epoch||!box.open)return;
+    selected.clear();syncSelection();message();showRating(status);
+  }
+  el('rate-all').onclick=run(()=>regrade());
+  el('rate-selection').onclick=run(()=>regrade([...selected.values()]));
+  el('accept-ratings').onclick=run(async()=>{
+    const session=epoch;
+    const items=[...selected.values()].filter(suggested).map(({id,revision,rating})=>({id,revision,suggestion:rating.suggestion}));
+    if(!items.length||!confirm('将这 '+items.length+' 份历史评级替换为建议值，并改为自动评级？旧版未记录来源，请先确认没有需要保留的人工评级。'))return;
+    await request('catalog-accept-ratings',{account,items,confirmed:true});
+    if(session===epoch)await saved('已采用 '+items.length+' 份建议，后续按算法版本自动更新');
+  });
+  ratingFilter.onchange=()=>query();
   const error=(f,message='')=>{
     const n=f.querySelector('[role=alert]');
     n.hidden=!message;n.textContent=message;
@@ -34,11 +109,18 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
     current=item;
     form.reset();error(form);
     fields.file.required=!item;
+    keepGrade.hidden=!item?.rating;
+    el('entry-rating-hint').hidden=!item?.rating;
+    fields.difficulty.options[0].textContent=item?(item.rating?'改用自动评级':'待评估'):'入库时自动评级';
     fields.file.closest('label').hidden=!!item;
     el('entry-heading').textContent=item?'编辑曲谱':'新增曲谱';
     if(item){
       for(const k of ['title','author','source','tags','instrument','difficulty','version','arranger','transcriber'])fields.namedItem(k).value=item[k]??'';
       fields.active.checked=!!item.active;
+      if(item.rating){
+        keepGrade.textContent='保留当前评级 · '+gradeName(item.difficulty);
+        fields.difficulty.value='';
+      }
     }
     open('entry-box');
   }
@@ -83,6 +165,7 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
     }).catch(()=>{if(sourceRequest===pending)sourceRequest=null;});
   }
   function syncSelection(){
+    ratingActions();
     const n=selected.size,here=page.filter(s=>selected.has(s.id)).length;
     all.disabled=!page.length;
     all.checked=!!here&&here===page.length;all.indeterminate=!!here&&here<page.length;
@@ -128,7 +211,15 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
       }
     }
     const instrument=node('div',item.instrument,'catalog-kind');
-    instrument.append(node('small',fields.difficulty.options[item.difficulty]?.text||'待评估'));
+    instrument.append(node('small',gradeName(item.difficulty)));
+    if(item.rating&&item.ext!=='pdf'){
+      const {mode,failed,suggestion}=item.rating;
+      const text=failed?'评级失败':mode==='manual'?'人工锁定':mode==='legacy'?
+        (suggested(item)?'历史 · 建议'+gradeName(suggestion):'历史评级'):'自动';
+      const hint=node('small',text,failed||mode!=='auto'?'rating-protected':'rating-source');
+      if(mode==='legacy')hint.title='旧版未记录来源，保留原值直到管理员采用建议';
+      instrument.append(hint);
+    }
     const source=node('div',item.source,'catalog-source');
     if(item.author==='待补充')name.querySelector('small').className='catalog-missing';
     if(['手动导入','待补充'].includes(item.source)){
@@ -140,7 +231,8 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
     if(!item.tags)tags.classList.add('catalog-missing');
     const trash=item.state==='trash';
     if(item.version||item.arranger||item.transcriber)name.append(node('small',[item.version,item.arranger&&'改编 '+item.arranger,item.transcriber&&'制谱 '+item.transcriber].filter(Boolean).join(' · ')));
-    const status=node('span',trash?'回收站':item.active?'已上架':'已下架',trash?'in-bin':item.active?'published':'unlisted');
+    const status=trash?node('span','回收站','in-bin'):item.active?node('span','已上架','published'):
+      item.state==='unlisted'?node('span','已下架','unlisted'):node('span',splitStates?'未上架':'未公开','never-listed');
     const ops=node('div',null,'catalog-ops');
     const download=button('下载',async()=>{
       const session=epoch;
@@ -155,25 +247,43 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
       for(const b of name.querySelectorAll('button'))b.disabled=true;
       ops.append(node('small','勾选后恢复'));
     }else ops.append(button('编辑',()=>edit(item)),download);
+    if(eligible(item)){
+      const again=button('重评',()=>regrade([item]));
+      again.className='rate-one';again.disabled=!!ratingStatus?.running;
+      again.setAttribute('aria-label','重评 '+item.title);
+      ops.append(again);
+    }
     line.append(input,name,instrument,source,tags,status,ops);
     return line;
   }
   async function load(start=0,success=''){
     if(!account||!box.open)return;
-    const id=++generation;
+    stopPoll();
+    const id=++generation,limit=params.rating==='legacy'?100:20;
     rows.replaceChildren();nav.replaceChildren();page=[];syncSelection();
     el('catalog-total').textContent='正在查询…';message();
     for(const tab of tabs)tab.setAttribute('aria-pressed',tab.dataset.state===state);
     try{
-      const {items,total,stats,canDelete,musicEnabled:enabled}=await request('catalog-admin',{...params,state,offset:start,limit,stats:true});
+      const {items,total,stats,canDelete,ratingStatus:progressState,musicEnabled:enabled}=await request('catalog-admin',{...params,state,offset:start,limit,stats:true});
       if(id!==generation)return;
+      showRating(progressState);
+      batch.elements.difficulty.options[1].textContent=progressState?'改用自动评级':'待评估';
       musicEnabled=!!enabled;
       el('catalog-delete').hidden=!canDelete;
       el('catalog-work').hidden=!items[0]?.work;
       if(!stats)throw Error('曲谱管理需要飞牛后端 0.11.1 或更新版本。');
       if(start&&start>=total)return load(Math.max(0,Math.ceil(total/limit)-1)*limit,success);
       page=items;offset=start;
-      for(const tab of tabs)tab.querySelector('b').textContent=stats[tab.dataset.state||'total'];
+      splitStates=Object.hasOwn(stats,'unlisted');
+      for(const tab of tabs){
+        const key=tab.dataset.state;
+        if(key==='unlisted')tab.hidden=!splitStates;
+        if(key==='draft'){
+          tab.querySelector('span').textContent=splitStates?'未上架':'未公开';
+          tab.title=splitStates?'从未公开发布的曲谱':'当前后端尚未区分未上架与已下架';
+        }
+        tab.querySelector('b').textContent=stats[key||'total']??'';
+      }
       el('catalog-total').textContent='共 '+total+' 份';
       for(const item of items)rows.append(row(item));
       if(!total)rows.append(node('p',stats.total?'没有匹配的曲谱，请重置或调整筛选条件。':'曲库为空，可新增曲谱或批量导入原谱。'));
@@ -314,14 +424,14 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
     const trash=mode==='trash',restore=mode==='restore';
     const submit=batch.querySelector('button');
     submit.disabled=deleting;
-    el('batch-heading').textContent=trash?'移入回收站':restore?'恢复到下架状态':deleting?'永久删除曲谱':editing?'批量编辑':publish?'批量上架':'批量下架';
+    el('batch-heading').textContent=trash?'移入回收站':restore?'从回收站恢复':deleting?'永久删除曲谱':editing?'批量编辑':publish?'批量上架':'批量下架';
     el('batch-fields').hidden=!editing;
     el('batch-summary').textContent=(deleting?'将永久删除 ':'将修改 ')+items.length+' 首 · 查看曲目';
     el('batch-summary').parentElement.open=deleting;
     el('batch-titles').replaceChildren(...items.map(r=>node('div',r.title+' · '+r.author)));
     el('batch-confirm').hidden=editing;
     batch.elements.confirmed.required=!editing;
-    el('batch-confirm').querySelector('span').textContent=trash?'所有用户将无法打开，已收藏的条目显示为灰色。':restore?'恢复后仅已有收藏者可以打开，需要另行上架才会公开。':deleting?'确认永久删除所列曲谱，未共享的原件将一并清理，操作无法撤销。':publish?'已逐首确认公开传播及下载授权。':'从首页与搜索中隐藏，已收藏的用户仍可打开。';
+    el('batch-confirm').querySelector('span').textContent=trash?'所有用户将无法打开，已收藏的条目显示为灰色。':restore?(splitStates?'从未发布的曲谱恢复为「未上架」，曾经发布的恢复为「已下架」。均不会自动上架。':'恢复后不会自动上架。'):deleting?'确认永久删除所列曲谱，未共享的原件将一并清理，操作无法撤销。':publish?'已逐首确认公开传播及下载授权。':'从首页与搜索中隐藏，已收藏的用户仍可打开。';
     submit.textContent=trash?'确认移入回收站':restore?'确认恢复':deleting?'正在检查引用…':editing?'保存修改':publish?'确认上架':'确认下架';
     open('batch-box');
     if(deleting){
@@ -371,7 +481,9 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
         if(v)patch[k]=k==='difficulty'?Number(v):v;
       }
       if(!Object.keys(patch).length)return error(batch,'请填写至少一项。');
-    }else patch.state=mode==='restore'?'draft':mode;
+      if(patch.difficulty===0&&ratingStatus&&!confirm('所选曲谱将改为自动评级，解除其中的人工锁定。继续吗？'))return;
+    }else if(mode==='restore')patch.state=splitStates?'restore':'draft';
+    else patch.state=mode==='draft'&&splitStates?'unlisted':mode;
     try{
       const confirmed=batch.elements.confirmed.checked;
       const {changed}=deleting?await request('catalog-delete',{account,items,preview:false,confirmed,impactKey:batch.dataset.impact}):
@@ -383,7 +495,13 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
   });
   form.onsubmit=run(async()=>{
     const active=fields.active.checked,session=epoch;
-    const data={difficulty:+fields.difficulty.value,active};
+    const data={active};
+    if(fields.difficulty.value!==''){
+      data.difficulty=+fields.difficulty.value;
+      data.setRating=true;
+      if(current?.rating&&current.rating.mode!=='auto'&&!data.difficulty&&
+        !confirm('确认改为自动评级？以后算法升级将自动更新当前难度。'))return;
+    }
     for(const k of ['title','author','source','tags','instrument','version','arranger','transcriber'])data[k]=fields.namedItem(k).value.trim();
     if(active&&!current?.active){
       if(!confirm('已确认《'+data.title+'》的公开传播及下载授权，立即上架？'))return;
@@ -404,6 +522,7 @@ export function catalogAdmin({request,button,open,run,saveFile,updated}){
     }catch(e){if(session===epoch)error(form,e.message);}
   });
   function clear(){
+    stopPoll();ratingStatus=null;progress.hidden=true;
     epoch++;generation++;current=sourceRequest=null;
     clearTimeout(timer);clearImport();profiles.clear();
     selected.clear();page=[];params={};sourceKey='';

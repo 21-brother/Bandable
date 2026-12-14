@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import * as a from '@coderline/alphatab';
+import {gtpFixture} from './gtp-fixture.mjs';
+import {loadOriginal,GtpError} from '../gtp.mjs';
+import {validateScore} from '../safety.mjs';
+import {validateReview} from '../sidecar.mjs';
+import {estimateDifficulty} from '../grade.mjs';
+import {chordMap} from '../web/chords.js';
+import {prepareKeys} from '../web/keys.js';
+import {analyseSections} from '../web/sections.js';
+
+function events(s){
+  const file=new a.midi.MidiFile();
+  new a.midi.MidiFileGenerator(s,new a.Settings(),new a.midi.AlphaSynthMidiFileHandler(file)).generate();
+  return file.events.filter(e=>e instanceof a.midi.NoteOnEvent).map(e=>[e.tick,e.track,e.noteKey]);
+}
+for(const version of [100,101,102,103,104,220,221]){
+  const raw=gtpFixture(version);
+  const original=Buffer.from(raw);
+  validateScore(raw,'gtp');
+  const score=loadOriginal(new Uint8Array(raw),a,'gtp');
+  assert.equal(score.title,'Steps');
+  assert.equal(score.tempo,96);
+  assert.equal(score.masterBars.length,2);
+  assert.equal(score.tracks.length,version<103?1:2);
+  assert.equal(score.masterBars[0].calculateDuration(),3840);
+  assert(estimateDifficulty(score)>0);
+  const expected=[[0,0,64],[960,0,65],[2880,0,67],[4800,0,66],[6720,0,68]];
+  assert.deepEqual(events(score).filter(x=>!x[1]),expected);
+  if(version>=103)assert.deepEqual(events(score).filter(x=>x[1]),expected.map(([t,,p])=>[t,1,p-24]));
+  const config=new a.Settings();
+  config.core.engine='svg';
+  config.core.enableLazyLoading=false;
+  const renderer=new a.rendering.ScoreRenderer(config);
+  renderer.width=960;
+  const parts=[];
+  renderer.partialRenderFinished.on(e=>parts.push(e.renderResult));
+  renderer.error.on(e=>{throw e;});
+  renderer.renderScore(score,score.tracks.map(t=>t.index));
+  assert.match(parts.join(''),/<svg[\s\S]*Steps/);
+  renderer.destroy();
+  const gp=new a.exporter.Gp7Exporter().export(score);
+  assert.deepEqual(events(loadOriginal(gp,a,'gp')),events(score));
+  const chords=chordMap(score);
+  const review={...analyseSections(score,chords),ext:'gtp',keys:prepareKeys(score,chords).sections,timeline:chords.timeline};
+  assert.equal(validateReview(review,score.masterBars).ext,'gtp');
+  assert.deepEqual(raw,original);
+  for(const len of [0,31,raw.length-1])assert.throws(()=>validateScore(raw.subarray(0,len),'gtp'),{status:400});
+}
+const bad=gtpFixture();
+bad.write('FICHIER GUITAR PRO v2.77',1);
+assert.throws(()=>loadOriginal(bad,a,'gtp'),GtpError);
+assert.throws(()=>validateScore(bad,'gtp'),{status:400});
+assert.throws(()=>validateScore(Buffer.alloc(4000),'gtp'),{status:400});
+const fake=gtpFixture();
+fake.write('FICHIER GUITAR PRO v3.00',1);
+assert.throws(()=>validateScore(fake,'gtp'),{status:400});
+const html=readFileSync(new URL('../web/index.html',import.meta.url),'utf8');
+const pickers=[...html.matchAll(/accept="([^"]*\.gp3[^"]*)"/g)];
+assert(pickers.length>=5&&pickers.every(m=>m[1].includes('.gtp,')));
+console.log('GTP: 7 legacy variants, MIDI pitches and timing, review, GP export and invalid input passed');
