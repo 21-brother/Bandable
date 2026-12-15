@@ -1,3 +1,4 @@
+import {cloudUsage} from './personal.js';
 const el=id=>document.getElementById(id);
 const node=(tag,text='',cls='')=>Object.assign(document.createElement(tag),{textContent:text,className:cls});
 const avatars=['','🎸','🥁','🎤','🎹','🎧','🎺','🎻','🎷','🎵','🪕'];
@@ -79,7 +80,7 @@ export function createSocial({app,support,home,band,enterBand,open,button,run,re
     if(me.avatar)el('profile-avatar').textContent=me.avatar;
     el('profile-part').textContent=[me.instrument,me.city].filter(Boolean).join(' · ');
     el('profile-bio').textContent=me.bio||'添加常用乐器、城市和个人简介。';
-    el('usage').textContent=((me.bytes||0)/1048576).toFixed(2)+' / '+(me.quota/1048576)+' MB';
+    el('usage').textContent=cloudUsage(me);
     el('capacity').max=Math.max(1,me.quota);
     el('capacity').value=me.bytes||0;
     const list=el('application-list');

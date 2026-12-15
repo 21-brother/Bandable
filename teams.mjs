@@ -44,7 +44,7 @@ export function createTeams({db,one,all,run,transaction,fail,check,label,key,cle
     const uid=me?.id;
     if(!uid)return {archive:[],applications:[]};
     Object.assign(me,one('SELECT avatar,instrument,city,bio FROM musicians WHERE uid=?',uid));
-    me.bytes=one('SELECT COALESCE(SUM(size),0) n FROM score_bytes WHERE sha IN (SELECT sha FROM score_assets WHERE owner=?)',uid).n;
+    Object.assign(me,access.usage(uid));
     for(const b of bands){
       Object.assign(b,one('SELECT avatar,bio,notice FROM band_info WHERE band=?',b.id));
       b.roster=all(`SELECT u.ref AS id,u.name,m.avatar,m.instrument,d.role,b.owner=u.id AS captain

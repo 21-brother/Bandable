@@ -1,8 +1,16 @@
 const el=id=>document.getElementById(id);
 const MB=1048576;
+function sizeLabel(n){
+  if(n<1024)return n+' B';
+  if(n<MB)return (n/1024).toFixed(1)+' KB';
+  return (n/MB).toFixed(2)+' MB';
+}
+export const cloudUsage=space=>sizeLabel(space.bytes||0)+' / '+space.quota/MB+' MB';
+export const cloudBreakdown=space=>Number.isFinite(space.reviewBytes)?
+  '原谱 '+sizeLabel(space.scoreBytes)+' · 精校 '+sizeLabel(space.reviewBytes):'';
 export const tabs=['个人云谱','我的收藏','最近打开','我创建的歌单','我的标签'];
 const tips=[
-  '上传原谱后，可在其他设备上打开并应用精校。',
+  '原谱与个人精校共用额度，含本人上传到乐队的原谱。收藏不占空间。',
   '加入多个歌单的曲谱只显示一次。',
   '仅保存在本机，清除网站数据后记录会消失。',
   '公开歌单只能包含在线谱库中的曲谱。',
@@ -67,17 +75,18 @@ export function personalPanel({owner,login,upload,select}){
     if(panel.hidden)return;
     e.preventDefault();panel.classList.remove('drop-ready');review([...e.dataTransfer.files]);
   };
-  return function draw(index,counts,space){
+  return function draw(index,counts,space,markLimit){
     if(previous!==owner()){previous=owner();dialog.close();status.hidden=true;status.textContent='';}
     panel.hidden=index<0;
     if(panel.hidden)return;
     const used=space?.bytes||0,cap=space?.quota||0;
-    el('space-used').textContent=owner()&&space?((used/MB).toFixed(2)+' / '+(cap/MB)+' MB'):'';
+    el('space-used').textContent=owner()&&Number.isFinite(space?.quota)?cloudUsage(space):'';
     el('space-fill').max=Math.max(1,cap);el('space-fill').value=used;
-    el('space-hint').textContent=!owner()?'登录后可跨设备同步':!space?'正在读取容量':
-      used>=cap?'已达额度，现有曲谱仍可使用':'含本人上传到乐队的原谱，收藏不占空间';
+    el('space-hint').textContent=!owner()?'登录后可跨设备同步':!Number.isFinite(space?.quota)?'正在读取容量':
+      [cloudBreakdown(space),used>=cap?'已达额度，已有数据仍可使用':''].filter(Boolean).join(' · ');
     el('space-fill').classList.toggle('full',!!space&&used>=cap);
-    el('personal-tip').textContent=tips[index];
+    el('personal-tip').textContent=index===4&&markLimit?
+      '已用 '+counts[4].toLocaleString('zh-CN')+' / '+markLimit.toLocaleString('zh-CN')+' 个标签 · 不占云空间额度':tips[index];
     el('clear-recent').hidden=index!==2||!counts[2];
     el('cloud-storage').hidden=index!==0;
     status.hidden=status.hidden||index!==0;

@@ -295,6 +295,24 @@ try{
     await call('B','marker-delete',{...mark,account},409);
     await call('B','marker-delete',{...edited,account});
     assert.deepEqual((await call('B','marker-list',{account})).items,[plain]);
+    const seed=new DatabaseSync(file);
+    try{
+      seed.prepare(`WITH RECURSIVE ticks(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ticks WHERE i<9998)
+        INSERT INTO playback_marks(id,uid,sha,title,ext,tick,bar,ms,name,color,updated)
+        SELECT 'seed-'||i,?,?,'第二首','gp',i,1,0,'标签','#00847c',0 FROM ticks`).run(account,'e'.repeat(64));
+    }finally{seed.close();}
+    const last=(await call('B','marker-save',payload)).mark;
+    const full=await call('B','marker-list',{account});
+    assert.equal(full.limit,10000);
+    assert.equal(full.items.length,full.limit);
+    const next={...payload,tick:1440};
+    await call('B','marker-save',next,422);
+    await call('B','marker-save',payload,409);
+    const other=(await call('A','marker-save',{...payload,account:admin})).mark;
+    await call('A','marker-delete',{...other,account:admin});
+    const renamed=(await call('B','marker-save',{...last,account,name:'满额仍可改'})).mark;
+    await call('B','marker-delete',{...renamed,account});
+    await call('B','marker-save',next);
   }
   assert.equal((await call('anon','score-open',{id})).counted,true);
   assert.equal((await call('anon','score-open',{id})).counted,false);

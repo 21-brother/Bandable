@@ -1,5 +1,7 @@
 import {validHash} from './sidecar.mjs';
 
+const maxMarks=10_000;
+
 // Personal positions are independent of the media store. A bookmark must
 // never grant permission to read a score or keep a deleted file alive.
 export function createMarkers({db,one,all,run,check,fail,label,key,library}){
@@ -37,7 +39,7 @@ export function createMarkers({db,one,all,run,check,fail,label,key,library}){
   return (action,me,data,now)=>{
     const uid=me.id;
     if(data.account!==uid)fail(409,'账号已切换，请刷新标签');
-    if(action==='marker-list')return {items:all('SELECT '+columns+' FROM playback_marks WHERE uid=? ORDER BY updated DESC,id',uid).map(decode)};
+    if(action==='marker-list')return {limit:maxMarks,items:all('SELECT '+columns+' FROM playback_marks WHERE uid=? ORDER BY updated DESC,id',uid).map(decode)};
     const old=data.id===undefined?null:get(uid,label(data.id,48));
     if(!old&&(action!=='marker-save'||data.id!==undefined))fail(404,'标签不存在或已删除');
     if(action==='marker-open')return {song:source(me,old.sha)};
@@ -58,8 +60,11 @@ export function createMarkers({db,one,all,run,check,fail,label,key,library}){
     const loop=range(data.loop);
     if(one('SELECT 1 FROM playback_marks WHERE uid=? AND sha=? AND tick=? AND loop=?',uid,sha,tick,loop))fail(409,'这个位置已有标签，请刷新后编辑');
     const id=key();
-    run('INSERT INTO playback_marks(id,uid,sha,title,ext,tick,bar,ms,name,color,updated,loop) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
-      id,uid,sha,label(data.title,200),ext,tick,bar,ms,name,color.toLowerCase(),now,loop);
+    const inserted=run(`INSERT INTO playback_marks(id,uid,sha,title,ext,tick,bar,ms,name,color,updated,loop)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (
+        SELECT 1 FROM playback_marks WHERE uid=? LIMIT 1 OFFSET ?
+      )`,id,uid,sha,label(data.title,200),ext,tick,bar,ms,name,color.toLowerCase(),now,loop,uid,maxMarks-1);
+    if(!inserted.changes)fail(422,'每个账号最多保存 '+maxMarks+' 个播放标签，请先删除部分标签');
     return {mark:get(uid,id)};
   };
 }

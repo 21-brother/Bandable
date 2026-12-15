@@ -1,3 +1,4 @@
+import {cloudUsage,cloudBreakdown} from './personal.js';
 const el=id=>document.getElementById(id);
 const node=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text});
 const labels={startup:'启动公告',release:'更新公告',edition:'社区精校','score-error':'曲谱错误',violation:'举报违规',other:'其他反馈',submission:'曲谱投稿',score:'曲谱',event:'接口日志',history:'曲库变更',success:'成功',failed:'失败',withdrawn:'已撤回',rejected:'已驳回',ticket:'反馈与举报',user:'用户',list:'公开歌单',post:'招募',feedback:'意见反馈',log:'操作日志',
@@ -130,7 +131,6 @@ export function createSupport({app,view,redraw,home,login,button,open,run,refres
   let kind='ticket',offset=0;
   const names={member:'普通用户',admin:'管理员',super:'超级管理员'};
   const quota=el('policy-form'),panelQuota=el('policy-box');
-  const usage=row=>(row.bytes/1048576).toFixed(2)+' / '+row.quota/1048576+' MB';
   async function policy(row){
     const account=user,global=!row,fields=quota.elements;
     const defaults=await request('quota-defaults',{account});
@@ -138,7 +138,7 @@ export function createSupport({app,view,redraw,home,login,button,open,run,refres
     quota.reset();
     el('policy-global').hidden=!global;el('policy-one').hidden=global;
     el('policy-title').textContent=global?'默认云空间':row.name+' · 权限和额度';
-    el('policy-hint').textContent=global?'适用于未单独设置容量的账号，保存后立即生效。':'已使用 '+usage(row)+'。当前角色默认额度为 '+(row.role==='member'?defaults.member:defaults.admin)+' MB。';
+    el('policy-hint').textContent=global?'适用于未单独设置容量的账号，保存后立即生效。':'已使用 '+cloudUsage(row)+'。'+cloudBreakdown(row)+'。当前角色默认额度为 '+(row.role==='member'?defaults.member:defaults.admin)+' MB。';
     fields.member.value=defaults.member;fields.admin.value=defaults.admin;
     if(row){
       fields.role.value=row.role;fields.role.disabled=row.locked||row.state==='banned';
@@ -352,7 +352,7 @@ export function createSupport({app,view,redraw,home,login,button,open,run,refres
       if(row.target&&!['release','startup'].includes(row.kind))buttons.append(go(['other','score-error','violation'].includes(row.kind)?'score':row.kind,row.target));
       if(row.state==='pending')buttons.append(decision(row,'resolved','处理并回复'),decision(row,'dismissed','驳回'));
     }else if(kind==='user'){
-      item.append(node('p',names[row.role]+' · '+usage(row)+(row.custom==null?' · 跟随默认':' · 单独设置')));
+      item.append(node('p',names[row.role]+' · '+cloudUsage(row)+(row.custom==null?' · 跟随默认':' · 单独设置')));
       if(home().me?.role==='super'){
         buttons.append(button('权限与额度',()=>policy(row)));
         if(home().bulletins)buttons.append(button('发系统消息',()=>bulletin(row)));

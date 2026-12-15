@@ -35,7 +35,7 @@ const text=(tag,value,cls)=>{
 export function createMarkers({request,owner,position,seek,go,refresh,message,login,button,clock}){
   const add=el('mark-add'),strip=el('mark-strip'),box=el('mark-box'),form=el('mark-form');
   const name=el('mark-name'),color=el('mark-color'),remove=el('mark-remove'),error=el('mark-error');
-  let user,items=[],load=0,failure='',editing=null,saving=false;
+  let user,limit,items=[],load=0,failure='',editing=null,saving=false;
   const collapsed=new Set();
   const span=r=>r.from===r.to?String(r.from):r.from+'–'+r.to;
   const describe=m=>(m.loop?(m.loop.exact?'选区循环 ':'循环 ')+span(m.loop):'第 '+m.bar)+' 小节 · '+clock(m.ms);
@@ -61,13 +61,13 @@ export function createMarkers({request,owner,position,seek,go,refresh,message,lo
   async function reload(){
     const account=owner(),id=++load;
     if(account!==user){
-      user=account;collapsed.clear();items=[];failure='';box.close();editing=null;sync();
+      user=account;limit=undefined;collapsed.clear();items=[];failure='';box.close();editing=null;sync();
     }
     if(!account){refresh();return;}
     try{
       const result=await request('marker-list',{account});
       if(id!==load||account!==owner())return;
-      items=result.items;failure='';
+      items=result.items;limit=result.limit;failure='';
     }catch(e){
       if(id!==load||account!==owner())return;
       failure='暂时无法读取标签，请重试。';
@@ -188,5 +188,5 @@ export function createMarkers({request,owner,position,seek,go,refresh,message,lo
     for(const m of group.marks)card.append(markerRow(m));
     return card;
   }
-  return {sync,reload,row,get items(){return items;},get failure(){return failure;}};
+  return {sync,reload,row,get items(){return items;},get limit(){return limit;},get failure(){return failure;}};
 }

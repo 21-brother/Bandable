@@ -129,9 +129,15 @@ export function accounts({db,one,all,run,transaction,check,fail,label,env,hash})
     const mb=custom??defaults()[role==='member'?'member':'admin'];
     return {role,admin:role!=='member',locked:root||pinned.has(uid),custom,version:p?.version??0,quota:mb*MiB};
   }
-  const usage=uid=>one(`SELECT coalesce(sum(size),0) n FROM score_bytes
-    WHERE sha IN (SELECT sha FROM score_assets WHERE owner=?)`,uid).n;
-  const profile=uid=>({...policy(uid),bytes:usage(uid)});
+  function usage(uid){
+    const {scoreBytes,reviewBytes}=one(`SELECT
+      (SELECT coalesce(sum(size),0) FROM score_bytes
+        WHERE sha IN (SELECT sha FROM score_assets WHERE owner=?)) AS scoreBytes,
+      (SELECT coalesce(sum(size),0) FROM extra_links JOIN extra_data USING(digest)
+        WHERE scope=?) AS reviewBytes`,uid,'user:'+uid);
+    return {scoreBytes,reviewBytes,bytes:scoreBytes+reviewBytes};
+  }
+  const profile=uid=>({...policy(uid),...usage(uid)});
   const amount=n=>check(Number.isSafeInteger(n)&&n>=0&&n<=1048576,'请输入 0 到 1048576 之间的整数，单位 MB');
   function manage(action,uid,d,now){
     if(!roots.has(uid))fail(403,'仅超级管理员可管理权限和容量');
@@ -231,5 +237,5 @@ export function accounts({db,one,all,run,transaction,check,fail,label,env,hash})
       s.groups[0].ids.unshift(id);save(uid,s);
     }
   }
-  return {policy,profile,manage,organizer,organize,forget,favorite,nickname,setNickname,register,registration,signupAdmin,checkSignup};
+  return {policy,usage,profile,manage,organizer,organize,forget,favorite,nickname,setNickname,register,registration,signupAdmin,checkSignup};
 }

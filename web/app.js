@@ -484,7 +484,7 @@ function render() {
   const favorites=cloud.filter(s=>ids.has(s.id));
   const recent=mine&&personalTab===2,marked=mine&&personalTab===4;
   const history=recent?saved.map(s=>s.catalog&&cloud.find(c=>c.id===s.id)?.unavailable?{...s,unavailable:true}:s):saved;
-  drawPersonal(mine||grouped?personalTab:-1,[inventory.length,favorites.length,saved.length,collections.created().length,marks.items.length],space);
+  drawPersonal(mine||grouped?personalTab:-1,[inventory.length,favorites.length,saved.length,collections.created().length,marks.items.length],space,marks.limit);
   el('personal-tip').parentElement.hidden=!!(favoritesTab&&savedLists);
   el('heading').textContent=favoritesTab?'收藏的曲谱':mine||grouped?tabs[personalTab]:currentQuery()?'曲谱搜索':'探索曲谱';
   el('row-type').textContent=recent?'打开时间':mine||grouped?'类型':'歌曲资料';

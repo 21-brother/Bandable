@@ -154,8 +154,14 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
     for(const {sha} of removed)run('DELETE FROM score_bytes WHERE sha=? AND NOT EXISTS(SELECT 1 FROM score_assets WHERE sha=?) AND NOT EXISTS(SELECT 1 FROM catalog WHERE sha=?) AND NOT EXISTS(SELECT 1 FROM submissions WHERE sha=? AND state=\'pending\')',sha,sha,sha,sha);
     cleanExtras();
   }
-  function limitScope(scope){
-    check(one('SELECT COALESCE(SUM(size),0) AS n FROM extra_links JOIN extra_data USING(digest) WHERE scope=?',scope).n<=64*1024*1024,'当前精校数据超过 64 MB');
+  function checkCloudGrowth(uid,delta){
+    // After a quota reduction, edits that free space or keep usage flat are still allowed.
+    if(delta<=0)return;
+    const {bytes,quota}=access.profile(uid);
+    if(bytes+delta>quota)fail(409,'个人云空间不足，原谱与精校共用 '+quota/1048576+' MB，已用 '+(bytes/1048576).toFixed(2)+' MB');
+  }
+  function limitBandReviews(scope){
+    check(one('SELECT COALESCE(SUM(size),0) AS n FROM extra_links JOIN extra_data USING(digest) WHERE scope=?',scope).n<=64*1024*1024,'乐队精校数据超过 64 MB');
   }
   // Adding a score to a band takes a snapshot independent of later personal edits.
   function shareWithBand(uid,band,id,sha){
@@ -406,17 +412,21 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
             try{body=JSON.stringify(validateExtra(data.extra,sha));}
             catch{fail(400,'扩展数据无效或与原谱不一致');}
           }
+          const size=body?Buffer.byteLength(body):0;
           transaction(()=>{
+            if(personal&&body){
+              const old=one('SELECT size FROM extra_links JOIN extra_data USING(digest) WHERE scope=? AND song=?',scope,item);
+              checkCloudGrowth(uid,size-(old?.size??0));
+            }
             run('DELETE FROM extra_links WHERE scope=? AND song=?',scope,item);
             if(body){
               const digest=hash(body);
-              run('INSERT OR IGNORE INTO extra_data VALUES(?,?,?)',digest,body,Buffer.byteLength(body));
+              run('INSERT OR IGNORE INTO extra_data VALUES(?,?,?)',digest,body,size);
               run('INSERT INTO extra_links VALUES(?,?,?,?)',scope,item,sha,digest);
-              if(scope==='user:'+uid){
+              if(personal){
                 const title=typeof data.title==='string'?data.title.replace(/[\x00-\x1f]/g,' ').trim().slice(0,180):'';
                 run('INSERT OR REPLACE INTO personal_reviews VALUES(?,?,?,?)',scope,item,title,now);
-              }
-              limitScope(scope);
+              }else limitBandReviews(scope);
               if(data.publication)editions.publish(uid,sha,digest,data.publication,now);
             }else if(personal)editions.remove(uid,sha);
             cleanExtras();
@@ -492,8 +502,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
           cleanup(uid);
           if(!one('SELECT 1 FROM score_assets WHERE id=?',fileId)){
             const title=label(meta.title,150);
-            const {bytes,quota}=access.profile(uid);
-            if(bytes+raw.length>quota)fail(409,'云空间不足，当前额度 '+quota/1048576+' MB，已用 '+(bytes/1048576).toFixed(2)+' MB');
+            checkCloudGrowth(uid,raw.length);
             const ext=one('SELECT extension FROM score_bytes WHERE sha=?',sha)?.extension??meta.ext;
             library.store(raw,ext,sha);
             run('INSERT INTO score_assets VALUES(?,?,?,?,?,?)',fileId,uid,title,meta.ext,sha,now+3600000);
@@ -552,7 +561,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
             if(run('INSERT OR IGNORE INTO scores VALUES(?,?,?)',band,id,uid).changes){
               run('UPDATE score_assets SET pending=0 WHERE id=?',id);
               shareWithBand(uid,band,id,data.sha256);
-              limitScope('band:'+band);
+              limitBandReviews('band:'+band);
             }
           });
         } else {

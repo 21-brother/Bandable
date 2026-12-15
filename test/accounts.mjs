@@ -139,10 +139,38 @@ try{
   const fields={account:uid,title:'试奏',ext:'pdf',storeCloud:true};
   const pdf=Buffer.concat([Buffer.from('%PDF-1.7'),Buffer.alloc(MiB-13),Buffer.from('%%EOF')]);
   await call('B','upload',fields,409,Buffer.concat([Buffer.from('%PDF-1.7'),pdf]));
+  const sha256='e'.repeat(64),ref={account:uid,sha256};
+  const review=name=>({sha256,ext:'gp',keys:[{start:0,fifths:0,minor:false}],
+    timeline:[{duration:3840,spans:[]}],density:[[0,0,0,0]],sections:[{start:0,name}]});
+  const saveReview=(name,status=200)=>call('B','extra-save',{...ref,extra:name?review(name):null},status);
+  await saveReview('第一段');
+  const original=(await call('B','extra',ref)).extra;
+  const size=Buffer.byteLength(JSON.stringify(original));
+  assert(size>0);
+  for(const data of [(await cloud()).space,await home('B'),(await call('A','admin',{kind:'user',q:uid})).items[0]]){
+    assert.equal(data.scoreBytes,0);
+    assert.equal(data.reviewBytes,size);
+    assert.equal(data.bytes,size);
+  }
+  assert.equal((await home('C')).reviewBytes,0);
+  await call('B','upload',fields,409,pdf);
+  await call('A','quota-update',{...defaults,version:2,member:0});
+  await saveReview('第一段加长版',409);
+  assert.deepEqual((await call('B','extra',ref)).extra,original);
+  await saveReview('第二段');
+  assert.equal((await cloud()).space.bytes,size);
+  await saveReview('尾奏');
+  assert((await cloud()).space.bytes<size);
+  await saveReview(null);
+  assert.equal((await cloud()).space.bytes,0);
+  await call('A','quota-update',{...defaults,version:3});
   const asset=await call('B','upload',fields,200,pdf);
   await call('B','upload',fields,200,pdf);
   assert.equal((await cloud()).space.bytes,MiB);
   assert.equal((await cloud()).items.length,1);
+  await saveReview('前奏',409);
+  assert.equal((await call('B','extra',ref)).extra,null);
+  assert.equal((await cloud()).space.scoreBytes,MiB);
   await call('C','catalog-import',{preview:false,publish:true,confirmed:true},200,buildLibrary());
   await call('B','cloud-save',{account:uid,id:'coast'});
   assert.equal((await cloud()).space.bytes,MiB);
@@ -173,6 +201,12 @@ try{
   await call('B','admin',{kind:'user'},401);
   await call('B','login',{name:'B',password});
   assert.equal((await home('B')).quota,120*MiB);
+  await saveReview('第一段');
+  assert.equal((await cloud()).space.bytes,MiB+size);
+  await saveReview('第三段');
+  assert.equal((await home('B')).bytes,MiB+size);
+  await saveReview(null);
+  assert.equal((await cloud()).space.bytes,MiB);
   await call('B','admin',{kind:'user'});
   await call('B','moderate',{kind:'user',target:admin,decision:'banned',previous:'active',reason:'测试'},403);
   hub.close();hub=createHub(file,'',settings,createCaptcha({},{generate:()=> '01734'}));
