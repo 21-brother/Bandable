@@ -28,10 +28,7 @@ export function validateReview(data,bars){
     check((fifths===null || Number.isInteger(fifths)&&Math.abs(fifths)<=7) && typeof minor==='boolean');
     return {start,fifths,minor,inferred:false};
   });
-  const sections=changes(data.sections,({start,name})=>{
-    check(typeof name==='string' && name.trim() && name.length<=128);
-    return {start,name,kind:name.replace(/\s*\d+$/,'')};
-  });
+  const sections=validateSections(data.sections,n);
   const density=data.density.map(row=>{
     check(Array.isArray(row)&&row.length===4&&row.every(v=>Number.isSafeInteger(v)&&v>=0));
     return row.slice();
@@ -49,4 +46,13 @@ export function validateReview(data,bars){
     return {duration,spans};
   });
   return {ext:data.ext,keys,sections,density,timeline};
+}
+
+export function validateSections(rows,n){
+  check(Number.isSafeInteger(n)&&n>0&&n<=25000&&Array.isArray(rows)&&rows.length<=n&&rows[0]?.start===0);
+  return rows.map(({start,name},i)=>{
+    check(Number.isInteger(start)&&start<n&&(!i||start>rows[i-1].start));
+    check(typeof name==='string'&&name.trim()&&name.length<=128);
+    return {start,name,kind:name.replace(/\s*\d+$/,'')};
+  });
 }

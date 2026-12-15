@@ -1,6 +1,7 @@
 import {searchKey} from './search-text.mjs';
 import {createBulletins} from './bulletins.mjs';
 import {createPlectrums} from './plectrums.mjs';
+import {createOfficial} from './official.mjs';
 import {createEditions} from './editions.mjs';
 import {createMarkers} from './markers.mjs';
 import {createRater} from './rating.mjs';
@@ -78,7 +79,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
   db.exec(`CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY,at INTEGER,actor TEXT,action TEXT,status INTEGER,target TEXT);
     CREATE INDEX IF NOT EXISTS event_time ON events(at);`);
   const log=db.prepare('INSERT INTO events(at,actor,action,status,target) VALUES(?,?,?,?,?)');
-  const sensitive=new Set(['startup-publish','startup-withdraw','release-publish','release-withdraw','system-send','pick-grant','pick-download','edition-publish','edition-withdraw','edition-vote','marker-save','marker-delete','room-policy','signup-policy','signup-generate','signup-revoke','list-pin','account-update','quota-update','organize','cloud-save','register','login','logout','password','upload','cloud-remove','publish','unpublish','submit-score','judge-score','withdraw-score','catalog-regrade','catalog-accept-ratings','catalog-feature','catalog-work','catalog-aliases','catalog-credits','catalog-delete','catalog-batch','catalog-bulk','catalog-edit','catalog-import','catalog-create','moderate','stem','stem-delete','remove','dissolve','transfer','extra-save','review-file']);
+  const sensitive=new Set(['official-save','startup-publish','startup-withdraw','release-publish','release-withdraw','system-send','pick-grant','pick-download','edition-publish','edition-withdraw','edition-vote','marker-save','marker-delete','room-policy','signup-policy','signup-generate','signup-revoke','list-pin','account-update','quota-update','organize','cloud-save','register','login','logout','password','upload','cloud-remove','publish','unpublish','submit-score','judge-score','withdraw-score','catalog-regrade','catalog-accept-ratings','catalog-feature','catalog-work','catalog-aliases','catalog-credits','catalog-delete','catalog-batch','catalog-bulk','catalog-edit','catalog-import','catalog-create','moderate','stem','stem-delete','remove','dissolve','transfer','extra-save','review-file']);
   async function passwordDigest(password,salt){
     if(deriving>=4)fail(503,'登录繁忙，请稍后重试');
     deriving++;
@@ -95,6 +96,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
   let library;
   try{library=createCatalog({access,db,one,all,run,transaction,fail,check,label,key,hash,media,cleanup,rater});}
   catch(e){db.close();throw e;}
+  const official=createOfficial({db,one,run,library,check,fail,media,rater});
   const editions=createEditions({db,one,all,run,transaction,check,fail,key,cleanExtras});
   const markers=createMarkers({db,one,all,run,check,fail,label,key,library});
   const submissions=createSubmissions({db,one,all,run,transaction,fail,check,label,key,hash,library,media,take});
@@ -184,7 +186,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
       actor=user?.id||'';
       const principal=actor||'guest:'+peer;
       if(['pick-history','edition-list','marker-list','marker-open','catalog','catalog-admin','catalog-rating-status','public-lists','public-list','band-songs','board','home','notifications'].includes(action))take('browse:'+principal,actor?90:200,actor?240:600);
-      else if(['edition-read','file','stem-audio','review-file'].includes(action))take('file:'+principal,actor?36:90,actor?90:240);
+      else if(['official','edition-read','file','stem-audio','review-file'].includes(action))take('file:'+principal,actor?36:90,actor?90:240);
       else if(!['chat','captcha','login','register','logout','extra','stems','sheet','cloud'].includes(action))take('write:'+principal,180,240);
       if(binary){
         if(!user)fail(401,'请先登录');
@@ -200,7 +202,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
       }
       let raw;
       try{
-        raw=await read(req,action==='catalog-import'?17*1024*1024:action==='upload'||action==='submit-score'||action==='catalog-create'?12*1024*1024:action==='stem'?16*1024*1024:action==='extra-save'?maxExtra+8192:action==='organize'?512*1024:action==='catalog-bulk'||action==='catalog-aliases'?128*1024:32768);
+        raw=await read(req,action==='catalog-import'?17*1024*1024:action==='upload'||action==='submit-score'||action==='catalog-create'?12*1024*1024:action==='stem'?16*1024*1024:(action==='extra-save'||action==='official-save')?maxExtra+8192:action==='organize'?512*1024:action==='catalog-bulk'||action==='catalog-aliases'?128*1024:32768);
       }finally{if(binary)uploads--;}
       const data=binary?JSON.parse(decodeURIComponent(req.headers['x-score']||'{}')):JSON.parse(raw.toString()||'{}');
       const now=Date.now();
@@ -337,6 +339,8 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
         return json({me:me??null,bands,lists,registration:access.registration(),roomsEnabled:!!roomPolicy.enabled,roomsAllowed:!!roomPolicy.enabled||!!me?.admin,roomVersion:roomPolicy.version,publications,...teams.details(me,bands),teams:true,support:true,notifications:true,bulletins:true,startupNote:bulletins.startup(),handles:true});
       }
       const {band,id}=data;
+      if(action==='official')return json(official.get(me,data));
+      if(action==='official-save')return json(await official.save(me,data,guard));
       if(action==='score-open'){
         take('open:'+principal,60,120);
         if(!library.visible(label(id,120)))return json({counted:false});

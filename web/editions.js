@@ -71,7 +71,19 @@ export function editionDialog({request,report,owner,refresh,message}){
         if(c.apply(extra,post.author))box.close();
         else status.textContent='';
       });
-      actions.append(apply);row.append(actions);items.append(row);
+      actions.append(apply);
+      if(current.adopt){
+        const adopt=node('button','设为官方精校');
+        adopt.onclick=()=>run(async c=>{
+          const {extra}=await request('edition-read',{...ref(),...target});
+          if(ctx!==c)return;
+          ref();
+          if(await c.adopt(extra))box.close();
+          else status.textContent='';
+        });
+        actions.append(adopt);
+      }
+      row.append(actions);items.append(row);
     }
     el('pager').hidden=!offset&&!result.more;
     el('prev').disabled=!offset;el('next').disabled=!result.more;

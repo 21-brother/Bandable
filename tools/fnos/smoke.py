@@ -30,7 +30,7 @@ def run(arch):
         db=app/'data/riffroom.sqlite'
         destination=app/'new data'
         destination.mkdir()
-        for i in (-1,0,1,2):
+        for i in (-1,0,1,2,3,4):
             password='Test'+os.path.basename(tmp)
             if i==0:
                 # Seed a private fixture to check login without weakening the production CAPTCHA.
@@ -41,10 +41,15 @@ def run(arch):
                 fixture.close()
             env={**os.environ,'RIFFROOM_SUPER_ADMIN_IDS':'a'*36,'RIFFROOM_DB':str(db),'RIFFROOM_PORT':'18377','RIFFROOM_ORIGIN':'https://music.example.com'}
             if i<0:env.update(RIFFROOM_ORIGIN='')
+            if i==3:
+                import shutil
+                copied=app/'bandableData'
+                shutil.copytree(destination/'Riffroom',copied/'Riffroom')
+                destination=copied
             if i>0:
                 env.pop('RIFFROOM_DB')
                 env.update(RIFFROOM_FNOS_STATE=str(db.parent),TRIM_DATA_ACCESSIBLE_PATHS=str(destination))
-                (db.parent/'data-request').write_text(('custom\n'+str(destination)+'\n') if i==1 else 'keep\n\n',encoding='utf8',newline='\n')
+                (db.parent/'data-request').write_text(('custom\n'+str(destination)+'\n') if i in (1,3) else 'keep\n\n',encoding='utf8',newline='\n')
             legacy=i<=0 and previous.is_dir()
             server=subprocess.Popen(['node','api.mjs'],cwd=previous if legacy else app,env=env,stdout=subprocess.DEVNULL)
             try:

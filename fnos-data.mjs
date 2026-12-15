@@ -1,6 +1,6 @@
 import {DatabaseSync,backup} from 'node:sqlite';
 import {closeSync,copyFileSync,constants,fsyncSync,lstatSync,mkdirSync,mkdtempSync,openSync,
-  readdirSync,readFileSync,realpathSync,renameSync,rmSync,writeFileSync} from 'node:fs';
+  readdirSync,readFileSync,realpathSync,renameSync,rmdirSync,rmSync,writeFileSync} from 'node:fs';
 import {basename,dirname,isAbsolute,join,relative,sep} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {mediaRoot} from './media.mjs';
@@ -91,10 +91,8 @@ function identity(p){
   requireFile(marker);
   return readFileSync(marker,'utf8');
 }
-function activeStore(state,pointer,env){
-  if(!stat(pointer))return legacy(state,env);
-  requireFile(pointer);
-  const config=JSON.parse(readFileSync(pointer,'utf8'));
+function activeStore(state,config,env){
+  if(!config)return legacy(state,env);
   const root=destination(state,config,env);
   if(root!==config.root&&config.mode!=='private')throw Error('授权目录发生变化，拒绝切换数据');
   const p=paths(root);
@@ -139,30 +137,37 @@ async function migrate(source,out,env){
   sync(out.file);sync(dirname(out.file),true);sync(out.backups,true);sync(out.root,true);
 }
 
-// Keep startup idempotent, including a saved selection repeated by the config wizard.
-export async function prepareData(env){
-  const state=realpathSync(env.RIFFROOM_FNOS_STATE);
-  const pointer=join(state,'data-root.json');
-  const source=activeStore(state,pointer,env);
-  const choice=request(state,env);
-  if(!source&&choice.mode==='keep')choice.mode='private';
-  const root=choice.mode==='keep'?null:destination(state,choice,env);
-  if(source&&(!root||root===source.root)){
-    assertDatabase(source.file);
-    return {env:bind(env,source),commit(){}};
+function emptyTarget(root){
+  if(!stat(root))return true;
+  requireDir(root);
+  return readdirSync(root).length===0;
+}
+
+function validateExisting(p){
+  console.info('检测到已有 Riffroom，正在校验数据，不复制旧库',p.root);
+  try{
+    requireDir(dirname(p.file));
+    requireDir(p.backups);
+    assertDatabase(p.file);
+    if(!identity(p))throw Error('缺少媒体标识');
+    console.info('已有数据校验完成',verifyStorage(p.file,p.media));
+  }catch(error){
+    throw Error('目标数据不完整或不可读，未覆盖或切换目录：'+p.root+' · '+error.message,{cause:error});
   }
+}
+
+async function migrateToEmpty(source,root,env){
   const parent=dirname(root);
-  requireDir(parent);
-  if(stat(root))throw Error('目标 Riffroom 已存在，拒绝覆盖，请另选父目录：'+root);
-  if(inside(root,state)||source&&[source.root,source.media,dirname(source.file)===state?null:dirname(source.file)]
-    .filter(Boolean).some(dir=>inside(dir,root)||inside(root,dir)))
-    throw Error('目标不能与现有数据库或媒体目录重叠');
   const temp=mkdtempSync(join(parent,'.riffroom-migration-'));
   const p=paths(root);
   console.info('准备统一数据目录',root);
   try{
     await migrate(source,paths(temp),env);
-    if(stat(root))throw Error('目标在迁移中被占用，拒绝覆盖');
+    if(stat(root)){
+      if(!emptyTarget(root))throw Error('目标在迁移中被占用，拒绝覆盖');
+      // POSIX renames over an empty directory atomically. Windows only accepts an absent path.
+      if(process.platform==='win32')rmdirSync(root);
+    }
     renameSync(temp,root);
     sync(parent,true);
   }catch(e){
@@ -170,6 +175,49 @@ export async function prepareData(env){
     if(dirname(temp)===parent&&basename(temp).startsWith('.riffroom-migration-')&&stat(temp)?.isDirectory())
       rmSync(temp,{recursive:true,force:true});
     throw e;
+  }
+}
+
+// A selected complete store is authoritative. It can be a manual copy after
+// the original volume has already been disconnected or its grant revoked.
+export async function prepareData(env){
+  const state=realpathSync(env.RIFFROOM_FNOS_STATE);
+  const pointer=join(state,'data-root.json');
+  let config=null;
+  if(stat(pointer)){
+    requireFile(pointer);
+    config=JSON.parse(readFileSync(pointer,'utf8'));
+    if(!config?.root||!isAbsolute(config.root)||!config.identity)throw Error('统一存储配置损坏');
+  }
+  const choice=request(state,env);
+  const current=()=>activeStore(state,config,env);
+  const reuse=p=>{
+    assertDatabase(p.file);
+    return {env:bind(env,p),commit(){}};
+  };
+  if(choice.mode==='keep'){
+    const active=current();
+    if(active)return reuse(active);
+    choice.mode='private';
+  }
+  const root=destination(state,choice,env);
+  const previous=config?.mode==='private'?join(state,'Riffroom'):config?.root;
+  if(root===previous)return reuse(current());
+  const parent=dirname(root);
+  requireDir(parent);
+  const overlaps=dir=>inside(root,dir)||inside(dir,root);
+  if(inside(root,state)||previous&&overlaps(previous))
+    throw Error('目标不能与现有数据库或媒体目录重叠');
+  if(choice.mode==='custom'&&stat(join(parent,'database',dbName)))
+    throw Error('请填写 Riffroom 的上一级父目录');
+  const p=paths(root);
+  if(emptyTarget(root)){
+    const source=current();
+    if(source&&[source.media,dirname(source.file)===state?null:dirname(source.file)].filter(Boolean).some(overlaps))
+      throw Error('目标不能与现有数据库或媒体目录重叠');
+    await migrateToEmpty(source,root,env);
+  }else{
+    validateExisting(p);
   }
   return {env:bind(env,p),commit(){
     const config={...choice,root,identity:identity(p)};

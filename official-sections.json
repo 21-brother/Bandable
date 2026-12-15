@@ -1,0 +1,67 @@
+{
+  "sha256": "33d0660fa109d48e1b74b74e143a95a0babcb388197465e262a29b6ead935140",
+  "mode": "sections",
+  "count": 195,
+  "sections": [
+    {
+      "start": 0,
+      "name": "鼓引子"
+    },
+    {
+      "start": 1,
+      "name": "开场副歌"
+    },
+    {
+      "start": 17,
+      "name": "前奏"
+    },
+    {
+      "start": 25,
+      "name": "主歌 1"
+    },
+    {
+      "start": 41,
+      "name": "预副歌 1"
+    },
+    {
+      "start": 57,
+      "name": "副歌 1"
+    },
+    {
+      "start": 73,
+      "name": "间奏 1"
+    },
+    {
+      "start": 81,
+      "name": "主歌 2"
+    },
+    {
+      "start": 97,
+      "name": "预副歌 2"
+    },
+    {
+      "start": 113,
+      "name": "副歌 2"
+    },
+    {
+      "start": 129,
+      "name": "间奏 2"
+    },
+    {
+      "start": 137,
+      "name": "间奏 3"
+    },
+    {
+      "start": 153,
+      "name": "预副歌 3"
+    },
+    {
+      "start": 170,
+      "name": "末段副歌"
+    },
+    {
+      "start": 186,
+      "name": "尾奏"
+    }
+  ]
+}

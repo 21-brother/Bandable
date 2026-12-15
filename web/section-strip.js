@@ -7,8 +7,8 @@ const families=[
 ];
 const themes=['verse','chorus','solo','bridge','intro','outro'];
 
-export function mountSections(score,harmony,{stored,seek,loop,melody,fixed}) {
-  const {sections,source,density}=fixed??analyseSections(score,harmony,melody);
+export function mountSections(score,harmony,{stored,seek,loop,melody,fixed,official}) {
+  const {sections,source,density}=fixed??analyseSections(score,harmony,melody,official);
   const count=density.length;
   const strip=el('section-strip');
   let items,active=null,bar=0,buttons=[];

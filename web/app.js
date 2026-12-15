@@ -1,7 +1,7 @@
 import {localScoreFilter} from '../search-text.mjs';
 import {loadOriginal,GtpError} from '../gtp.mjs';
 import {toneChoices,originalTone,separateChannels,applyTones,readTones} from './tones.js';
-import {validateExtra,fingerprint,localExtra,scoreAnalysis,validateReview,EditionError} from './edition.js';
+import {officialData,validateExtra,fingerprint,localExtra,scoreAnalysis,validateReview,EditionError} from './edition.js';
 import {countPlan,drums} from './timing.js';
 import {createWallet} from './plectrums.js';
 import {editionDialog} from './editions.js';
@@ -1570,6 +1570,9 @@ function analyseOriginal(score){
   return {chords,melody,analysis:prepareKeys(score,chords,melody)};
 }
 function loadAnalysis(score,review){
+  const ctx=band.context;
+  const official=!review&&ctx.official?.sections;
+  const isDefault=!!official||!!review&&review===ctx.official?.extra;
   const result=scoreAnalysis(score,review,analyseOriginal);
   band.cancelKeys?.();
   band.structure?.dispose();
@@ -1578,14 +1581,14 @@ function loadAnalysis(score,review){
   band.analysis=result.analysis;
   const structureId='sections:'+JSON.stringify(band.context.ref??band.context.scope)+':'+band.context.sha256;
   band.structure=scoreEngine.mountSections(score,band.chords,{
-    fixed:result.structure,melody:result.melody,
-    stored:review?null:readPref(structureId,null),
+    fixed:result.structure,melody:result.melody,official,
+    stored:review||official?null:readPref(structureId,null),
     seek:seekSection,loop:sectionLoop
   });
   const banner=el('review-banner');
   el('review-revert').hidden=!band.previewEdition;
-  banner.hidden=!review&&!band.context.offlineReview;
-  banner.querySelector('span').textContent=band.context.offlineReview?'已打开本地原谱。云精校暂不可用，当前修改不会同步。':review?'已自动应用精校 · '+(band.context.guestCopy?'本机记录':band.context.scope):'';
+  banner.hidden=!review&&!official&&!band.context.offlineReview;
+  banner.querySelector('span').textContent=isDefault?(official?'已应用官方精校 · 歌曲段落':'已应用官方精校 · 全谱'):band.context.offlineReview?'已打开本地原谱。云精校暂不可用，当前修改不会同步。':review?'已自动应用精校 · '+(band.context.guestCopy?'本机记录':band.context.scope):'';
   el('review-open').classList.toggle('locked',!!review);
   el('review-open').querySelector('span').textContent=review?'编辑精校':'精校';
   el('review-open').title=review?'继续校对或导出精校':'校对整首谱的调性、和弦和段落';
@@ -1623,6 +1626,10 @@ async function prepareFile(bytes,file,fromRoom=false){
   const score=parseScore(bytes,file.ext);
   const sha256=await fileKey(file.blob,bytes);
   let ref,scope,extra,digest=null,editable=false,guestCopy=false;
+  const catalogId=!fromRoom&&!file.band&&file.catalog?(file.catalogId||file.songId||file.id):null;
+  // Optional during rolling upgrades. An unavailable default must never block reading.
+  const pendingOfficial=catalogId?hubRequest('official',{id:catalogId,sha256},undefined,4000)
+    .then(result=>officialData(result,sha256,score.masterBars)).catch(()=>null):null;
   if(fromRoom){
     scope='排练室';
     extra=file.roomExtra;
@@ -1652,8 +1659,9 @@ async function prepareFile(bytes,file,fromRoom=false){
       extra=await localExtra(sha256).catch(()=>{editable=false;return null;});
     }
   }
-  const review=extra?validateExtra(extra,sha256,score.masterBars):null;
-  return {score,review,context:{sha256,scope,ref,editable,guestCopy,digest}};
+  const official=await pendingOfficial;
+  const review=extra?validateExtra(extra,sha256,score.masterBars):official?.extra??null;
+  return {score,review,context:{sha256,scope,ref,editable,guestCopy,digest,official,catalogId}};
 }
 async function saveExtra(ctx,extra,publication){
   if(!ctx.editable)throw Error('当前曲谱只读。');
@@ -1674,6 +1682,24 @@ el('review-revert').onclick=()=>{
 };
 reviewEditor({
   editions,
+  async setOfficial(ctx,mode,source=ctx.draft){
+    const {owner:reader,catalogId:id,sha256,account,bars,official}=ctx;
+    if(reader!==band||!ctx.staff||!community.staff()||community.account()!==account||rehearsal.active)
+      throw Error('请用管理员账号重新打开在线曲谱');
+    const payload={id,account,sha256,revision:official.revision,mode,count:bars.length};
+    if(mode==='full')payload.extra=validateExtra({...source,sha256},sha256,bars);
+    if(mode==='sections')payload.sections=source.sections.map(({start,name})=>({start,name}));
+    const result=await hubRequest('official-save',payload);
+    if(reader!==band||community.account()!==account)return;
+    const next=officialData(result,sha256,bars);
+    const prior=reader.previewEdition?reader.previewEdition.previous:reader.review;
+    const personal=prior&&prior!==reader.context.official?.extra?prior:null;
+    reader.context.official=next;
+    reader.previewEdition=null;
+    loadAnalysis(parseScore(reader.bytes,reader.originalExt),personal??next.extra??null);
+    message((mode==='remove'?'已撤销官方精校':mode==='sections'?'已设置官方段落':'已设置全谱官方精校')+
+      (personal?'。你仍在使用个人精校。':''));
+  },
   apply(ctx,extra,author){
     if(ctx.owner!==band||rehearsal.active)throw Error('请退出排练室后再应用社区精校。');
     const clean=validateExtra(extra,ctx.sha256,ctx.bars);
@@ -1691,7 +1717,9 @@ reviewEditor({
         ...band.context,title:el('title').textContent||current.title,personalCopy:!band.context.ref?.account&&community.account(),
         account:owner,track:+el('track').value,original:()=>parseScore(band.bytes,band.originalExt),
         community:!rehearsal.active,preview:!!band.previewEdition,
-        fixed:!!band.review,canReset:!!band.review&&!band.previewEdition&&band.context.editable};
+        staff:!rehearsal.active&&!!band.context.official&&!!band.context.ref?.account&&community.staff(),
+        officialActive:!band.previewEdition&&(band.review?band.review===band.context.official?.extra:!!band.context.official?.sections),
+        fixed:!!band.review,canReset:!!band.review&&band.review!==band.context.official?.extra&&!band.previewEdition&&band.context.editable};
     }catch{message('当前曲谱包含无法保存的标注，请检查小节和段落。');}
   },
   async commit(ctx,exportOnly,personalCopy,publication){
@@ -1721,8 +1749,8 @@ reviewEditor({
     else await saveExtra(ctx,null);
     if(ctx.owner!==band)return;
     band.context.guestCopy=false;
-    loadAnalysis(parseScore(band.bytes),null);
-    message('已删除'+(ctx.guestCopy?'本机记录':ctx.scope)+'的精校，已恢复自动分析。');
+    loadAnalysis(parseScore(band.bytes,band.originalExt),ctx.official?.extra??null);
+    message('已删除'+(ctx.guestCopy?'本机记录':ctx.scope)+'的精校，已恢复默认标注。');
   }
 });
 

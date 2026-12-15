@@ -666,6 +666,12 @@
   <p id="review-help">保存精校不会修改原谱。</p>
   <p id="review-error" role="alert"></p>
   <div class="review-footer">
+    <select id="review-official" hidden aria-label="官方精校操作">
+      <option value="">设为官方精校…</option>
+      <option value="full">采用全谱精校</option>
+      <option value="sections">仅采用歌曲段落</option>
+      <option value="remove">撤销官方精校</option>
+    </select>
     <button id="review-reset">恢复自动分析</button>
     <input hidden type="file" id="review-file" accept=".json">
     <button id="review-import">导入精校</button>

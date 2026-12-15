@@ -17,7 +17,7 @@ function field(label,value){
   input.value=value;
   return input;
 }
-export function reviewEditor({start,commit,reset,editions,apply}){
+export function reviewEditor({start,commit,reset,editions,apply,setOfficial}){
   const dialog=el('box'),rows=el('chords'),key=el('key'),section=el('section');
   let ctx,data,i,unit,brush,baseline,busy=false;
   const fingerprint=()=>JSON.stringify(data,(k,v)=>['inferred','kind'].includes(k)?undefined:v);
@@ -180,12 +180,24 @@ export function reviewEditor({start,commit,reset,editions,apply}){
     brush?.dispose();brush=null;
     ctx=data=baseline=null;
   };
+  function confirmOfficial(ctx,mode){
+    const change=mode==='remove'?'撤销官方精校，恢复原谱和自动分析':
+      mode==='sections'?'仅将当前段落设为官方精校，和弦与调性按原谱或自动分析显示':'将当前段落、和弦和调性设为官方精校';
+    const replace=mode!=='remove'&&(ctx.official.extra||ctx.official.sections)?'将替换已有官方精校。':'';
+    return confirm('《'+ctx.title+'》'+change+'？'+replace+'对打开此版本的用户生效，已有个人精校优先。');
+  }
   function share(write){
     if(!ctx||busy)return;
     try{
       editingParts?readParts():read();
       const source=ctx;
       editions({write,sha:ctx.sha256,account:ctx.account,title:ctx.title,
+        adopt:source.staff?async extra=>{
+          if(ctx!==source||!confirmOfficial(source,'full'))return false;
+          if(fingerprint()!==baseline&&!confirm('关闭编辑窗口将放弃未保存的修改，继续吗？'))return false;
+          await setOfficial(source,'full',validateExtra(extra,source.sha256,source.bars));
+          dialog.close();return true;
+        }:null,
         publish:input=>commit(source,false,false,{...input,base:source.digest??null}),
         done:()=>dialog.close(),
         apply(extra,author){
@@ -209,6 +221,11 @@ export function reviewEditor({start,commit,reset,editions,apply}){
       el('publish').hidden=!ctx.community||!ctx.ref?.account||!ctx.editable;
       el('title').textContent='精校 · '+ctx.title;
       el('info').textContent=(ctx.fixed?'已精校 · 不再自动识别':'请核对自动分析结果')+' · 共 '+ctx.bars.length+' 小节，按原调编辑。';
+      const defaults=!!(ctx.official?.extra||ctx.official?.sections);
+      el('official').hidden=!ctx.staff;
+      el('official').value='';
+      el('official').querySelector('[value="remove"]').hidden=!defaults;
+      el('reset').textContent=defaults?'恢复默认标注':'恢复自动分析';
       el('reset').hidden=!ctx.canReset;
       el('save').hidden=!ctx.editable;
       el('cloud').hidden=!ctx.personalCopy;
@@ -219,6 +236,7 @@ export function reviewEditor({start,commit,reset,editions,apply}){
         ctx.ref?.band&&ctx.editable?'保存到乐队后所有队员可见。另存到个人云可在个人曲库使用。':
         ctx.editable?'访客精校只保存在本机。登录后重新打开同一份原谱即可保存到个人云。':
         ctx.personalCopy?'当前共享谱只读。可将标注另存到个人云，原有个人精校将被覆盖。':'当前曲谱只读，可导出精校。';
+      if(ctx.officialActive)el('info').textContent=(ctx.official.extra?'官方精校 · 全谱':'官方精校 · 仅段落')+' · 共 '+ctx.bars.length+' 小节';
       el('community').lastChild.textContent='社区精校';
       if(ctx.preview)el('info').textContent='社区精校 · 仅本次应用，保存后将替换对应范围的精校。';
       dialog.showModal();
@@ -244,22 +262,29 @@ export function reviewEditor({start,commit,reset,editions,apply}){
     if(busy||!ctx)return;
     const active=ctx;
     try{
-      if(action!=='reset')editingParts?readParts():read();
+      const official=['full','sections','remove'].includes(action);
+      if(action!=='reset'&&action!=='remove')editingParts?readParts():read();
+      if(official&&(!ctx.staff||!confirmOfficial(ctx,action)))return;
       busy=true;
       dialog.inert=true;
-      if(action==='reset')await reset(ctx);
+      if(official)await setOfficial(ctx,action);
+      else if(action==='reset')await reset(ctx);
       else await commit(ctx,action==='export',action==='cloud');
       if(active===ctx && action!=='export')dialog.close();
       else if(active===ctx)problem('');
     }catch(e){problem(e.message);}
     finally{busy=false;dialog.inert=false;}
   }
+  el('official').onchange=e=>{
+    const mode=e.target.value;e.target.value='';
+    if(mode)submit(mode);
+  };
   el('cloud').onclick=()=>{if(confirm('将这份标注另存到个人云？同一原谱已有的个人精校会被覆盖。'))submit('cloud');};
   el('save').onclick=()=>{
     if(!ctx.preview||confirm('将这份社区精校保存到'+ctx.scope+'？该范围内已有的精校会被替换。'))submit('save');
   };
   el('export').onclick=()=>submit('export');
   el('reset').onclick=()=>{
-    if(confirm('删除'+(ctx.guestCopy?'当前浏览器':ctx.scope)+'的整首精校数据并恢复自动分析？'+(ctx.ref?.account&&!ctx.guestCopy?'对应的社区发布也会撤回。':'')+'此操作无法撤销。'))submit('reset');
+    if(confirm('删除'+(ctx.guestCopy?'当前浏览器':ctx.scope)+'的整首精校数据并恢复默认标注？'+(ctx.ref?.account&&!ctx.guestCopy?'对应的社区发布也会撤回。':'')+'此操作无法撤销。'))submit('reset');
   };
 }

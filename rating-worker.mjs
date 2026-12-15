@@ -3,12 +3,12 @@ import {loadOriginal} from './gtp.mjs';
 import * as alpha from '@coderline/alphatab/core';
 import {estimateDifficulty} from './grade.mjs';
 
-// Only the overall grade crosses the worker boundary. Never log score contents.
-parentPort.on('message',bytes=>{
+// Return only the requested metadata, never score contents.
+parentPort.on('message',({bytes,measure})=>{
   try{
 
     const score=loadOriginal(bytes,alpha);
-    parentPort.postMessage(estimateDifficulty(score));
+    parentPort.postMessage(measure?score.masterBars.map(bar=>bar.calculateDuration()):estimateDifficulty(score));
   }catch{
     parentPort.postMessage(0);
   }

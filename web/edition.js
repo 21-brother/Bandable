@@ -1,3 +1,4 @@
+import {validateExtra as checkExtra,validateSections} from '../sidecar.mjs';
 export {EditionError,validateExtra,validateReview,maxExtra} from '../sidecar.mjs';
 
 // HTTP on a LAN has no SubtleCrypto. Keep file identities equal across devices.
@@ -61,4 +62,13 @@ export function scoreAnalysis(score,review,compute){
     structure:{sections:review.sections,density:review.density,source:'精校'},
     keys:review.keys
   };
+}
+
+export function officialData(result,sha,bars){
+  const {edition,revision}=result;
+  if(!Number.isSafeInteger(revision)||revision<0)throw Error('官方精校版本无效');
+  if(!edition)return {revision};
+  if(edition.mode==='full')return {revision,extra:checkExtra(edition.extra,sha,bars)};
+  if(edition.mode!=='sections'||edition.sha256!==sha||edition.count!==bars.length)throw Error('官方段落不匹配');
+  return {revision,sections:validateSections(edition.sections,bars.length)};
 }

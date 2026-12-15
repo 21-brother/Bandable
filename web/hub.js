@@ -425,5 +425,5 @@ export function createCommunity(app) {
   async function runCloud(song){
     try{await posts.fromCloud(song);}catch(e){app.message(e.message);}
   }
-  return {featureButton,openPublic,openLists,submitCloud:runCloud,reportEdition:p=>support.submit('edition',p.id,'精校 · '+p.author),reportScore:s=>support.submit('score',s.catalogId||s.id,s.title),nickname:()=>state.me?.name,handles:()=>!!state.handles,account:()=>state.me?.id,render,refresh,groups,load,mount,reset,displayBar,restoreClips,ref:()=>sheet?.ref};
+  return {staff:()=>view.staff(state.me),featureButton,openPublic,openLists,submitCloud:runCloud,reportEdition:p=>support.submit('edition',p.id,'精校 · '+p.author),reportScore:s=>support.submit('score',s.catalogId||s.id,s.title),nickname:()=>state.me?.name,handles:()=>!!state.handles,account:()=>state.me?.id,render,refresh,groups,load,mount,reset,displayBar,restoreClips,ref:()=>sheet?.ref};
 }

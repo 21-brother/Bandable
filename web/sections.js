@@ -240,7 +240,8 @@ export function segment(bars,melody,written=[]){
   return {sections:parts,source:written.length?'谱面 + 推测':'推测'};
 }
 
-export function analyseSections(score,harmony,melody=melodyAnalysis(score,harmony)) {
+export function analyseSections(score,harmony,melody=melodyAnalysis(score,harmony),official=null) {
+  if(official)return {sections:official,source:'官方精校',density:describe(score,harmony,melody).map(bar=>bar.density)};
   const written=score.masterBars.flatMap((bar,start)=>{
     const name=bar.section?.text?.trim() || bar.section?.marker?.trim();
     return name?[{start,name,kind:name.replace(/\s*\d+$/,'')}]:[];

@@ -61,6 +61,37 @@ try{
   assert.equal(imported.added,seed.length);
   assert.equal(imported.published,seed.filter(r=>!r.review).length);
   assert.equal((await call('A','catalog-import',options,200,pack)).skipped,seed.length);
+  {
+    const row=seed.find(r=>!r.review&&r.ext==='gp');
+    const ref={id:row.id,sha256:row.sha};
+    const {importer}=await import('@coderline/alphatab');
+    const score=importer.ScoreLoader.loadScoreFromBytes(new Uint8Array(Buffer.from(row.file,'base64')));
+    const count=score.masterBars.length;
+    const sections=[{start:0,name:'前奏'},{start:1,name:'主歌'}];
+    const save={...ref,account:admin,mode:'sections',count,revision:0,sections};
+    assert.equal((await call('anon','official',ref)).edition,null);
+    await call('B','official-save',{...save,account:uid},403);
+    await call('anon','official-save',save,403);
+    await call('A','official-save',{...save,sha256:'a'.repeat(64)},404);
+    await call('A','official-save',{...save,count:count+1},400);
+    await call('A','official-save',{...save,sections:[{start:1,name:'invalid'}]},400);
+    await call('A','official-save',save);
+    await call('A','official-save',save,409);
+    const {officialData}=await import('../web/edition.js');
+    const data=officialData(await call('anon','official',ref),row.sha,score.masterBars);
+    assert.equal(data.sections[1].name,'主歌');
+    assert.equal(data.extra,undefined);
+    const extra={sha256:row.sha,ext:row.ext,keys:[{start:0,minor:false,fifths:0}],sections,
+      timeline:score.masterBars.map(bar=>({duration:bar.calculateDuration(),spans:[]})),
+      density:score.masterBars.map(()=>[0,0,0,0])};
+    const full={...save,mode:'full',revision:1,extra};
+    await call('A','official-save',{...full,extra:{...extra,sha256:'a'.repeat(64)}},400);
+    await call('A','official-save',full);
+    assert.equal((await call('B','extra',{account:uid,sha256:row.sha})).extra,null);
+    assert.equal(officialData(await call('B','official',ref),row.sha,score.masterBars).extra.timeline.length,count);
+    await call('A','official-save',{...save,revision:2,mode:'remove'});
+    assert.deepEqual(await call('anon','official',ref),{edition:null,revision:3});
+  }
   const colliding=JSON.parse(pack);
   colliding.items[1].id=colliding.items[0].id;
   await call('A','catalog-import',options,409,Buffer.from(JSON.stringify(colliding)));
