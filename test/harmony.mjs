@@ -63,6 +63,30 @@ checkWeights(bassWeights,300);
 for(const [name,...notes] of cases){
   assert.deepEqual(analyze([guitar([[0,3840,...notes]])]),[[[0,3840,name]]],name);
 }
+// Across all roots, test the bass separately from chord quality. A short
+// pickup resolving to the root must not become an inversion.
+const pitches='C C# D D# E F F# G G# A A# B'.split(' ');
+for(let root=40;root<52;root++)for(const third of [3,4]){
+  const name=pitches[root%12]+(third===3?'m':'');
+  for(const offset of [0,third,7]){
+    const low=root+offset-(root+offset>=47?12:0);
+    const upper=[root,root+third,root+7,root+12,root+12+third,root+19,root+24]
+      .filter(n=>n>low).slice(0,4);
+    const grip=[low,...upper];
+    const broken=[...grip,...upper.slice(0,3).reverse()];
+    const expected=name+(offset?'/'+pitches[low%12]:'');
+    const backing=guitar([[0,3840,root+12,root+12+third,root+19]]);
+    const checks=[
+      [guitar([[0,3840,...grip]])],
+      [guitar([0,1,2,3].map(i=>[i*960,960,...grip]))],
+      [guitar(broken.map((n,i)=>[i*480,480,n]))],
+      [backing,track('Bass',33,[[[0,3840,low-12]]])]
+    ];
+    for(const tracks of checks)assert.deepEqual(analyze(tracks,1),[[[0,3840,expected]]]);
+    const pickup=track('Bass',33,[[[0,240,low-12],[240,3600,root-12]]]);
+    assert.deepEqual(analyze([backing,pickup],1),[[[0,3840,name]]]);
+  }
+}
 // The third, fifth and seventh in the keys complete the guitar triad.
 assert.deepEqual(analyze([guitar([[0,3840,48,52,55]]),track('Keys',0,[[[0,3840,52,55,59]]])]),
   [[[0,3840,'Cmaj7']]]);
@@ -112,7 +136,30 @@ assert.deepEqual(analyze([guitar([[0,3840,47,55]])]),[[[0,3840,'G/B']]]);
 assert.deepEqual(analyze([guitar([[0,3840,51,60]])]),[[[0,3840,'Cm/Eb']]]);
 assert.deepEqual(analyze([guitar([[0,960,43],[960,960,...C],[1920,960,...C]])],0,3,4),
   [[[0,2880,'C/G']]]);
-assert.ok(analyze([guitar([[0,3840,...C]]),bassPart([36,35,33,31])])[0].length<=2);
+// The guitar holds C while the bassist moves to a new sustained note.
+// Repeated eighths on the same pitch count as one bass event.
+const sustained=guitar([[0,3840,...C]]);
+const eighths=Array.from({length:8},(_,i)=>[480*i,480,i<4?36:40]);
+assert.deepEqual(analyze([sustained,track('Bass',33,[eighths])]),[[[0,1920,'C'],[1920,3840,'C/E']]]);
+assert.deepEqual(analyze([sustained,bassPart([36,36,38,38])]),[[[0,1920,'C'],[1920,3840,'C/D']]]);
+assert.deepEqual(analyze([sustained,bassPart([36,35,33,31])]),[[[0,3840,'C']]]);
+// Genuine short inversions are doubled by the lowest string.
+const stabs=[[0,480,54,59,62],[480,480,52,57,61],[960,480,54,59,62],[1440,480,52,57,61]];
+const doubles=stabs.map(([start,len,low])=>[start,len,low-12]);
+assert.deepEqual(analyze([guitar(stabs),track('Bass',33,[doubles])]),
+  [[[0,480,'Bm/F#'],[480,960,'A/E'],[960,1440,'Bm/F#'],[1440,1920,'A/E']]]);
+// The upper picking figure repeats while only its bass changes.
+const figure=[[0,960,48,64],[960,480,52,64],[1440,480,60],
+  [1920,960,43,64],[2880,480,52,64],[3360,480,60]];
+assert.deepEqual(analyze([guitar(figure)]),[[[0,1920,'C'],[1920,3840,'C/G']]]);
+const brokenAm=[52,57,60,52,57,60].map((p,i)=>[i*320,320,p]);
+assert.deepEqual(analyze([guitar(brokenAm)]),[[[0,1920,'Am/E']]]);
+const minorSeventh=Array.from({length:8},(_,i)=>[i*480,480,43,48,55,58,63,67]);
+assert.deepEqual(analyze([guitar(minorSeventh)]),[[[0,3840,'Cm7/G']]]);
+// A non-bass patch can carry a repeated low pedal under a sustained triad.
+const pad=track('Strings',48,[[[0,3840,41,45,48]]]);
+const pedal=track('Synth',81,[Array.from({length:8},(_,i)=>[i*480,480,36])]);
+assert.deepEqual(analyze([pad,pedal]),[[[0,3840,'F/C']]]);
 assert.deepEqual(analyze([guitar([[0,3840,50,55,60,64]])]),[[[0,3840,'C/D']]]);
 const fullG=[43,50,55,59,62,67];
 assert.deepEqual(analyze([guitar([[0,960,...fullG],[960,720,...fullG],[1680,240,43,55,60,64],[1920,1920,...fullG]])]),

@@ -70,7 +70,7 @@ export function createMarkers({request,owner,position,seek,go,refresh,message,lo
       items=result.items;failure='';
     }catch(e){
       if(id!==load||account!==owner())return;
-      failure=e.status===404?'当前后端尚未支持播放标签，请先升级后端。':'云标签读取失败，请重试。';
+      failure='暂时无法读取标签，请重试。';
     }
     sync();refresh();
   }
@@ -101,7 +101,7 @@ export function createMarkers({request,owner,position,seek,go,refresh,message,lo
       }
     }catch(e){
       if(owner()===account){
-        message(e.status===404?'请升级后端后再添加播放标签。':e.message);
+        message(e.status===404?'暂时无法添加标签，请稍后再试。':e.message);
         if(e.status===409)reload();
       }
     }finally{saving=false;add.disabled=!position();}

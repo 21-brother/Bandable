@@ -157,7 +157,7 @@ export function createSocial({app,support,home,band,enterBand,open,button,run,re
     el('manage-post').textContent=b.post?'编辑招募':'发布招募';
     const approved=b.post?.state==='approved';
     el('manage-post').disabled=b.post?.state==='hidden';
-    const status=approved?'招募中':b.post?.state==='hidden'?'已下架':'待平台审核 · 暂未公开';
+    const status=approved?'招募中':b.post?.state==='hidden'?'已停止招募':'等待审核';
     el('recruit-tip').textContent=b.post?status+' · '+b.post.part+' · '+b.requests.length+' 条待审批':'提交后由平台审核，通过后在组队社区展示。';
     el('close-post').hidden=!b.post;
     for(const r of b.requests){
@@ -231,7 +231,7 @@ export function createSocial({app,support,home,band,enterBand,open,button,run,re
     el('post-new').disabled=el('my-applications').disabled=!teams;
     el('post-new').textContent=me&&!bands.some(b=>b.mine)?'先创建乐队':'发布招募';
     if(teams)loadBoard();
-    else el('board-state').textContent='组队社区需要连接 0.7.0 或更新的服务器。';
+    else el('board-state').textContent='组队社区暂不可用，请稍后再试。';
   }
   function reset(){
     ++fetchId;

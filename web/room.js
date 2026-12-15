@@ -209,8 +209,8 @@ export function createRehearsal(app) {
     el('enter-code').hidden=!join;
     el('room-code').required=join;
     el('room-submit').textContent=join?'加入排练':'创建房间';
-    el('room-help').textContent=join?'加入后可查看成员和延迟。房主选谱后，所有人会自动打开同一份谱。':
-      '先创建房间，邀请队友。进入房间后可随时选谱和换谱。';
+    el('room-help').textContent=join?'换谱时，全员会自动打开同一份谱。':
+      '创建后即可邀请队友、选择曲谱。';
     error('');
   }
   async function info() {
@@ -223,11 +223,10 @@ export function createRehearsal(app) {
         network=await request('info',null,await app.roomPass());
       }
     }
-    el('room-network').textContent=network.publicOrigin?(lanEntry?'内网线路':'公网线路')+' · 音频通过 WebRTC 传输。':network.lan?'伴奏由各设备本地播放。跨设备开麦需使用受信任的 HTTPS 页面。':
-      '本机模式 · 可用另一个标签页试练。跨设备音频合奏请使用 HTTPS，详见排练室使用说明。';
+    el('room-network').textContent=network.publicOrigin?(lanEntry?'内网线路':'公网线路'):network.lan?'局域网排练':'本机练习';
     const relay=el('room-route').options[1];
     relay.disabled=!network.relay;
-    relay.textContent=network.relay?'服务器中继 · TURN':'服务器中继 · 未配置 TURN';
+    relay.textContent=network.relay?'中继连接':'中继暂不可用';
     return network;
   }
   function open() {
@@ -813,7 +812,7 @@ export function createRehearsal(app) {
     publicLink.onchange=updateInvite;
     updateInvite();
     el('room-id').textContent=s.id;
-    el('route-label').textContent=s.route?.iceTransportPolicy==='relay'?'服务器中继 · TURN':'设备直连 · 局域网优先';
+    el('route-label').textContent=s.route?.iceTransportPolicy==='relay'?'中继连接':'设备直连';
     el('room-details').querySelector('b').textContent=s.id;
     el('room-instruction').textContent='打开曲谱后，任何成员都能发起合练。受邀队友可选择演奏、旁听或拒绝。';
     showHostControls(s);
@@ -861,7 +860,7 @@ export function createRehearsal(app) {
       if(!prepared&&song.reviewed){
         const {extra}=await request('extra',s,{revision:song.revision});
         if(session!==s)return;
-        if(!extra)throw Error('未能读取排练室精校数据');
+        if(!extra)throw Error('暂时无法读取排练室精校');
         file={...file,roomExtra:extra};
       }
       await app.show(file,true,prepared);

@@ -369,7 +369,7 @@ export function createWorkspace({app,loadBand,support,button,run,open,home,refre
     [...choices.values()].forEach((song,i)=>{
       const added=existing.has(song.id);
       const row=item(song.title,[song.author||song.source,song.ext.toUpperCase(),added?'已添加':''].filter(Boolean).join(' · '),cover(i),async()=>{
-        if(rows.dataset.busy||!confirm('分享《'+song.title+'》和当前账号对应的精校数据给乐队「'+b.name+'」？成员可以查看、下载和排练。'))return;
+        if(rows.dataset.busy||!confirm('分享《'+song.title+'》和我的精校给乐队「'+b.name+'」？成员可以查看、下载和排练。'))return;
         rows.dataset.busy='1';
         try{
           const asset=await upload(song);

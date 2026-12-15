@@ -173,7 +173,7 @@ export function createRecorder(app,audio,request,current) {
         if(!listener)t.solo=writer(ctx);
         status.hidden=false;
       } catch {
-        finish();finished=started;app.message('当前设备无法录音，请使用支持 MediaRecorder 的浏览器。');
+        finish();finished=started;app.message('此浏览器不支持录音，请换用新版 Chrome 或 Edge。');
       }
     }
     tick();

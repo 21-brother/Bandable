@@ -215,10 +215,10 @@ export function reviewEditor({start,commit,reset,editions,apply}){
       el('import').hidden=!ctx.editable&&!ctx.personalCopy;
       el('save').textContent=ctx.ref?.band?'保存到乐队':ctx.ref?.account?'保存到个人云':'保存到本机';
       el('info').textContent=(ctx.guestCopy?'本机访客记录':ctx.scope)+' · '+el('info').textContent;
-      el('help').textContent=ctx.offlineReview?'云精校未能读取，暂时只能导出 JSON。重新打开原谱后可重试。':ctx.ref?.account?'按原谱内容自动匹配，下次打开自动应用。只上传精校标注和曲名，原谱可另行上传。':
+      el('help').textContent=ctx.offlineReview?'暂时无法同步，可先导出精校，稍后重新打开原谱。':ctx.ref?.account?'仅上传曲名和标注，下次打开同一份原谱时自动应用。':
         ctx.ref?.band&&ctx.editable?'保存到乐队后所有队员可见。另存到个人云可在个人曲库使用。':
         ctx.editable?'访客精校只保存在本机。登录后重新打开同一份原谱即可保存到个人云。':
-        ctx.personalCopy?'当前共享谱只读。可将标注另存到个人云，原有个人精校将被覆盖。':'当前曲谱只读，可导出 JSON。';
+        ctx.personalCopy?'当前共享谱只读。可将标注另存到个人云，原有个人精校将被覆盖。':'当前曲谱只读，可导出精校。';
       el('community').lastChild.textContent='社区精校';
       if(ctx.preview)el('info').textContent='社区精校 · 仅本次应用，保存后将替换对应范围的精校。';
       dialog.showModal();
@@ -238,7 +238,7 @@ export function reviewEditor({start,commit,reset,editions,apply}){
       brush?.dispose();brush=null;
       switchTo(editingParts,true);
       el('help').textContent='已载入整首标注，点击保存后生效。';
-    }catch(err){problem(err instanceof SyntaxError?'无法解析 JSON 文件。':err.message);}
+    }catch(err){problem(err instanceof SyntaxError?'无法读取，请选择导出的精校文件。':err.message);}
   };
   async function submit(action){
     if(busy||!ctx)return;

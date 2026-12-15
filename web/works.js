@@ -90,7 +90,7 @@ export function songPages({request,show,download,collect,isCollected,featureButt
           return draw({...song,work:fresh.work},false,0,back,manage,notice);
       }
       if(!total){
-        content.replaceChildren(node('p',[notice,manage?'暂无曲谱':'暂无上架曲谱'].filter(Boolean).join(' · ')));
+        content.replaceChildren(node('p',[notice,'暂无曲谱'].filter(Boolean).join(' · ')));
         if(back)content.append(action('‹ 返回',back,'work-return'));
         return;
       }

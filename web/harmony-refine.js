@@ -68,12 +68,61 @@ function observe(bar,start,end){
 
 const thirdMask=root=>(1<<((root+3)%12))|(1<<((root+4)%12));
 
+// An intact repeated grip or an ascending broken triad spells its own
+// inversion. Do not infer it from one low string in a changing pattern.
+function voicedInversion(bar,start,end,bass,mask){
+  if(end-start<bar.pulse||start%bar.pulse)return false;
+  let last=-1,count=0,low=Infinity,previous=-1,ascending=0,blocks;
+  for(const n of bar.notes){
+    if(n.start>=end)break;
+    if(n.end<=start||n.upper||n.kind==='主音')continue;
+    if(!n.guitar||n.start<start)return false;
+    if(n.start===last){
+      if(!blocks||n.voicing!==mask)return false;
+      continue;
+    }
+    if(count===0){
+      if(n.start!==start||n.pc!==bass)return false;
+      low=n.pitch;
+      blocks=n.chord;
+    }
+    if(!blocks&&count>0&&n.chord&&
+       (ascending|n.voicing)===mask&&n.pitch>=low&&n.end>=end&&count<=2)return true;
+    if(blocks!==n.chord||n.pitch<low)return false;
+    if(blocks){
+      if(n.pc!==bass||n.voicing!==mask)return false;
+    }else if(count<3){
+      if(n.pitch<=previous)return false;
+      previous=n.pitch;
+      ascending|=1<<n.pc;
+    }
+    count++;
+    last=n.start;
+  }
+  return blocks?count>=2:count>=3&&ascending===mask;
+}
+
+// Keep a quiet or doubled bass under ornamented upper voices when it
+// returns at the bottom of several grips, or supports a long final grip.
+function anchoredBass(bar,start,end,pc,mask){
+  let count=0,previous=-1;
+  for(const n of bar.notes){
+    if(n.start>=end)break;
+    if(n.start<start||!n.guitar||!n.chord||n.kind==='主音'||n.upper||n.start===previous)continue;
+    previous=n.start;
+    if(n.pc!==pc)continue;
+    if(n.voicing===mask&&n.end-n.start>=bar.pulse&&n.end>=end&&n.start>start)return true;
+    count++;
+  }
+  return count>=3&&count*bar.pulse>(end-start)*1.5;
+}
+
 // Re-rank only ambiguous labels from the segmenter. The three logit heads
 // encode the root, its quality, and an optional bass relative to that root.
 function decide(ctx,i,span,predict,models){
   const {start,end}=span,bar=ctx.bars[i];
   const {mask,played,bass,heldBass,onlyBlocks,guitar}=observe(bar,start,end);
-  if(!guitar)return span.name;
+  if(!guitar)return repeatedLow(bar,span,models)??span.name;
   const shape=span.name.match(/^([A-G][b#]?)([^/]*)(?:\/(.*))?$/);
   const prior=bar.names.indexOf(shape[1]),quality=shape[2];
   const hasThird=mask&thirdMask(prior);
@@ -99,7 +148,18 @@ function decide(ctx,i,span,predict,models){
        n.kind!=='主音'&&n.end-start>=bar.pulse*.8)&&
      !bar.notes.some(n=>n.start===start&&(n.chord||n.kind==='贝斯')))return span.name;
   if(quality==='5'&&!hasThird)return span.name;
-  if(heldBass===bass&&shape[3]===bar.names[heldBass]&&end-start>=bar.pulse)return span.name;
+  if(shape[3]===bar.names[bass]){
+    if(heldBass===bass&&end-start>=bar.pulse)return span.name;
+    if(quality===''||quality==='m'){
+      if(mask===voiced.mask&&voicedInversion(bar,start,end,bass,mask))return span.name;
+      // Below one beat, require the guitarist to double the bass at the
+      // bottom of the complete grip. Notes are sorted by onset and pitch.
+      if(heldBass===bass&&end-start>=bar.pulse/2){
+        const grip=bar.notes.find(n=>n.start===start&&n.guitar&&n.chord&&!n.upper&&n.kind!=='主音');
+        if(grip?.pc===bass&&grip.end>=end&&grip.voicing===voiced.mask)return span.name;
+      }
+    }
+  }
   const v=describe(ctx,i,start);
   const scores=predict(v,mask);
   // Compare complete hypotheses. Quality logits have a different offset
@@ -142,12 +202,22 @@ function decide(ctx,i,span,predict,models){
   if(!winner)return span.name;
   const {root,choice,offset,inversion}=winner;
   let useBass=winner.slash;
-  if(offset>0&&models[root].get(choice).pcs.includes(bass)){
-    const b=ctx.bassPredict(v,1<<root)[root];
-    if(inversion)b[split+offset]+=offset===7?1.5:2.2;
-    useBass=argmax(b,split,split+12)===offset;
-    // A short bass-track attack can be a fill, even on a strong beat.
-    if(v[17*12+bass]&&heldBass!==bass&&!winner.slash)useBass=false;
+  const form=models[root].get(choice);
+  if(offset>0&&form.pcs.includes(bass)){
+    // A low string in a changing strum may be incidental. Outside major
+    // thirds, require support from another pass or the accompaniment.
+    const clean=inversion&&(mask===voiced.mask||!played||voiced.pcs.length>3||
+      end-start<bar.pulse||anchoredBass(bar,start,end,bass,voiced.mask));
+    const supported=winner.slash||offset===4||heldBass===bass||clean;
+    const fill=v[17*12+bass]&&heldBass!==bass&&!winner.slash;
+    useBass=false;
+    if(form.pcs.length===4&&form.mask===mask&&voicedInversion(bar,start,end,bass,mask)){
+      useBass=true;
+    }else if(supported&&!fill){
+      const b=ctx.bassPredict(v,1<<root)[root];
+      if(inversion)b[split+offset]+=offset===7?1.5:2.2;
+      useBass=argmax(b,split,split+12)===offset;
+    }
   }
   // A major sixth over its fifth and a minor seventh over its seventh
   // use the same pitches. Use the independent root vote to break this
@@ -158,6 +228,29 @@ function decide(ctx,i,span,predict,models){
     if(votes[minor][0]>votes[root][0])return bar.names[minor]+'m7/'+bar.names[bass];
   }
   return bar.names[root]+choice+(useBass?'/'+bar.names[bass]:'');
+}
+
+// Two equal-length picking figures with identical upper notes can differ
+// only in their downbeat bass. Compare actual notes, not just pitch sets.
+function repeatedFigure(bar,span,models){
+  const {start,end}=span,half=(end-start)/2;
+  if(half<bar.pulse*2||half%bar.pulse||start%bar.pulse)return;
+  const notes=bar.notes.filter(n=>n.start<end&&n.end>start&&!n.upper&&n.kind!=='主音');
+  if(notes.length<6||notes.length%2)return;
+  const mid=notes.length/2,a=notes[0],b=notes[mid];
+  if(a.start!==start||a.pc===b.pc||!a.attack||!b.attack)return;
+  let mask=0;
+  for(let j=0;j<mid;j++){
+    const x=notes[j],y=notes[j+mid];
+    if(!x.guitar||!y.guitar||x.start+half!==y.start||x.end+half!==y.end||y.end>end)return;
+    if(j&&(x.pitch!==y.pitch||x.pitch<=Math.max(a.pitch,b.pitch)))return;
+    mask|=(1<<x.pc)|(1<<y.pc);
+  }
+  const chord=triad(mask,models);
+  if(!chord||![a.pc,b.pc].includes(chord.root))return;
+  const root=bar.names[chord.root]+chord.quality;
+  const name=pc=>pc===chord.root?root:root+'/'+bar.names[pc];
+  return [{start,end:b.start,name:name(a.pc)},{start:b.start,end,name:name(b.pc)}];
 }
 
 // A sustained pedal can make the segmenter overlook a new rhythm-guitar
@@ -179,10 +272,15 @@ function changes(bar,start,end){
 }
 function splitSpan(ctx,i,span,predict,models,result){
   const bar=ctx.bars[i];
-  const name=decide(ctx,i,span,predict,models);
+  const pair=repeatedFigure(bar,span,models);
+  const first=pair?.[0]??{...span,name:decide(ctx,i,span,predict,models)};
   const prev=result.at(-1);
-  if(prev?.name===name&&prev.end===span.start)prev.end=span.end;
-  else result.push({...span,name});
+  if(prev?.name===first.name&&prev.end===first.start)prev.end=first.end;
+  else result.push(first);
+  if(pair){
+    result.push(pair[1]);
+    return;
+  }
   for(const n of changes(bar,span.start,span.end)){
     const last=result.at(-1);
     if(last.name.match(/^[A-G][b#]?/)[0]===bar.names[n.pc])continue;
@@ -200,8 +298,40 @@ function splitSpan(ctx,i,span,predict,models,result){
   }
 }
 
+// A re-articulated low pitch can be shorter than a held chord on a
+// separate staff. Track its coverage rather than a single note length.
+function repeatedLow(bar,{start,end},models){
+  if(end-start<bar.pulse*2)return;
+  let mask=0,low=Infinity,pitch,until=start,count=0;
+  for(const n of bar.notes){
+    if(n.start>=end)break;
+    if(n.end<=start||n.kind==='主音'||n.upper)continue;
+    if(n.chord){
+      if(n.start!==start||n.end!==end)return;
+      low=Math.min(low,n.pitch);
+      mask|=n.voicing;
+    }else{
+      if(n.start!==until||count&&pitch!==n.pitch)return;
+      pitch=n.pitch;
+      count++;
+      until=n.end;
+    }
+  }
+  if(count<2||pitch>=low||until!==end)return;
+  const chord=triad(mask,models);
+  if(chord&&chord.root!==pitch%12&&chord.pcs.includes(pitch%12))
+    return bar.names[chord.root]+chord.quality+'/'+bar.names[pitch%12];
+}
+
 export function refine(bars,timeline,protectedBars,models){
-  if(!bars.some(b=>b.notes.some(n=>n.guitar)))return timeline;
+  // Non-guitar scores use note evidence only, without either classifier.
+  if(!bars.some(b=>b.notes.some(n=>n.guitar))){
+    for(const [i,b] of timeline.entries()){
+      if(protectedBars.has(i))continue;
+      for(const span of b.spans)span.name=repeatedLow(bars[i],span,models)??span.name;
+    }
+    return timeline;
+  }
   const ctx=context(bars),predict=predictor();
   ctx.bassPredict=bassPredictor();
   for(const [i,b] of timeline.entries()){
@@ -217,6 +347,35 @@ export function refine(bars,timeline,protectedBars,models){
   return timeline;
 }
 
+// A complete guitar grip held across an entire bass phrase supplies
+// an unchanging upper harmony. Only sustained changes merit a new symbol.
+function heldTriad(bar,spans,line,models){
+  if(line.length<2||!spans.length)return;
+  const start=spans[0].start,end=spans.at(-1).end;
+  if(line[0].start!==start||line.at(-1).end!==end)return;
+  let lowest=Infinity,mask=0;
+  for(const n of bar.notes){
+    if(n.kind==='主音'||n.upper)continue;
+    if(n.kind==='贝斯'){
+      if(n.chord)return;
+      continue;
+    }
+    if(!n.guitar||!n.chord||n.start!==start||n.end!==end)return;
+    lowest=Math.min(lowest,n.pitch);
+    mask|=n.voicing;
+  }
+  if(line.some((n,i)=>n.pitch>=lowest||(i>0&&line[i-1].end!==n.start)))return;
+  const chord=triad(mask,models);
+  if(!chord)return;
+  const name=bar.names[chord.root]+chord.quality;
+  // A walk away from the root under a single held grip is one chord.
+  if(line.length>=3&&line[0].pc===chord.root&&line.every(n=>n.end-n.start<=bar.pulse))
+    return [{start,end,name}];
+  if(line.some(n=>n.pc!==chord.root&&n.end-n.start<bar.pulse*2))return;
+  return line.map(n=>({start:n.start,end:n.end,
+    name:n.pc===chord.root?name:name+'/'+bar.names[n.pc]}));
+}
+
 // A sustained bass part can move below a stationary chord. Keep this
 // separate from melodic onsets and from the guitar's own open strings.
 function bassLine(bar,spans,models){
@@ -225,9 +384,14 @@ function bassLine(bar,spans,models){
     if(n.guitar&&n.chord&&n.attack&&n.kind!=='主音')attacks.add(n.start);
     if(n.kind!=='贝斯'||n.chord)continue;
     const last=line.at(-1);
-    if(last&&last.pc===n.pc&&last.end===n.start)last.end=n.end;
+    if(last&&last.pc===n.pc&&last.end===n.start){
+      last.end=n.end;
+      last.pitch=Math.max(last.pitch,n.pitch);
+    }
     else line.push({...n});
   }
+  const held=heldTriad(bar,spans,line,models);
+  if(held)return held;
   const result=[];
   for(const span of spans){
     const cuts=[span.start];

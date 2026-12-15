@@ -130,10 +130,24 @@ export function mountSections(score,harmony,{stored,seek,loop,melody,fixed}) {
     strip.hidden=!open;
     reveal();
   }
+  const badge=el('section-source');
+  const mixed=!fixed&&sections.some(p=>p.inferred);
+  let includeGuesses=true;
   function draw(custom) {
-    items=custom??sections;
+    items=custom??(includeGuesses?sections:sections.filter(p=>!p.inferred));
     active=null;
-    el('section-source').textContent=custom?'手动':source;
+    badge.textContent=custom?'手动':source;
+    if(mixed&&!custom){
+      const toggle=document.createElement('button');
+      toggle.type='button';
+      toggle.textContent=includeGuesses?'仅看原标记':'补全段落';
+      toggle.onclick=()=>{
+        includeGuesses=!includeGuesses;
+        draw(null);
+        badge.querySelector('button')?.focus?.();
+      };
+      badge.replaceChildren(toggle);
+    }
     anchor=null;pending=null;
     const peak=density.reduce((a,b)=>Math.max(a,...b),1);
     const kinds=[...new Set(items.map(part=>part.kind))];
@@ -142,12 +156,13 @@ export function mountSections(score,harmony,{stored,seek,loop,melody,fixed}) {
       const btn=document.createElement('button');
       btn.className='segment '+(families.find(([pattern])=>pattern.test(kind))?.[1]??themes[kinds.indexOf(kind)%themes.length]);
       btn.style.flexGrow=end-start;
-      btn.title=name+' · 第 '+(start+1)+'–'+end+' 小节';
+      const hint=items[i].inferred&&!custom?' · 推测':'';
+      btn.title=name+' · 第 '+(start+1)+'–'+end+' 小节'+hint;
       btn.setAttribute('aria-label','跳转到'+btn.title);
       btn.title+=' · 点击跳转，拖动或 Shift 点击连选，再点循环选段';
       const label=document.createElement('b'),range=document.createElement('small');
       label.textContent=name;
-      range.textContent=(start+1)+'–'+end;
+      range.textContent=(start+1)+'–'+end+hint;
       const graph=document.createElement('span');
       graph.className='section-density';
       graph.setAttribute('aria-hidden','true');
@@ -198,6 +213,7 @@ export function mountSections(score,harmony,{stored,seek,loop,melody,fixed}) {
     cancelDrag();
     strip.onpointermove=strip.onpointerup=strip.onpointercancel=strip.onlostpointercapture=null;
     strip.replaceChildren();
+    badge.replaceChildren();
     for (const id of ['sections-toggle','whole-song','repeat-section','loop-selection']) el(id).onclick=null;
   }
   return {update,syncLoop,reveal,dispose,snapshot:()=>({sections:items,density})};

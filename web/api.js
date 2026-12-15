@@ -39,10 +39,9 @@ export async function apiFetch(path,options,{quiet=false}={}){
     const base=await discovery;
     const r=await fetch(base+path,{...options,redirect:'error',credentials:path.startsWith('/hub/')?'include':'omit',cache:'no-store'});
     if(r.status===404 && !r.headers.get('content-type')?.includes('application/json')){
-      offline(route+'接口不存在，请检查反向代理');
+      offline(route+'连接失败，请重试或切换线路');
     }else if(r.status>=500&&!quiet){
-      const e=await r.clone().json().catch(()=>null);
-      offline(e?.error||'服务暂时不可用');
+      offline('服务暂时不可用，请稍后再试');
     }else if(r.ok)banner.hidden=true;
     return r;
   }catch(e){

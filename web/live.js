@@ -85,8 +85,8 @@ export function createLiveAudio({send,changed,route}) {
   const mode=el('live-mode');
   mode.onchange=()=>{
     el('live-mode-note').textContent=mode.value==='pcm'?
-      '双方都选极速时使用 48 kHz 单声道 PCM，建议有线局域网。其他连接自动使用 Opus。':
-      '优先兼容性，申请 10 ms 音频包。退出音频后可切换模式。';
+      '双方都选极速才会生效，建议使用有线局域网。':
+      '适合大多数网络，退出收听后可切换模式。';
   };
   mode.onchange();
   const warn=text=>el('live-error').textContent=text;
@@ -113,7 +113,7 @@ export function createLiveAudio({send,changed,route}) {
       settings.sampleRate?settings.sampleRate+' Hz':'',settings.channelCount?settings.channelCount+' 声道':'',
       Number.isFinite(settings.latency)?'采集延迟估计 '+ms(settings.latency):'',
       '关麦后可切换设备'
-    ].filter(Boolean).join(' · '):'乐器模式请求关闭自动增益和降噪。优先用声卡硬件直通监听自己。';
+    ].filter(Boolean).join(' · '):'建议戴耳机，避免回声。';
   }
   async function devices() {
     if(!navigator.mediaDevices?.enumerateDevices) return;
@@ -144,7 +144,7 @@ export function createLiveAudio({send,changed,route}) {
       const sender=p.transceiver.sender,options=sender.getParameters();
       const bitrate=Number(quality.value)*1000;
       if(!options.encodings?.length) {
-        if(sender.track) warn('浏览器未提供音质设置，实际发送由浏览器控制。');
+        if(sender.track) warn('此浏览器会自动调整音质。');
         return;
       }
       for(const encoding of options.encodings) encoding.maxBitrate=bitrate;
@@ -152,15 +152,15 @@ export function createLiveAudio({send,changed,route}) {
       if(!current(p)) return;
       const applied=sender.getParameters().encodings[0]?.maxBitrate;
       p.cap=applied/1000;
-      if(applied!==bitrate && sender.track) warn('浏览器未采用音质上限，实际发送由浏览器控制。');
+      if(applied!==bitrate && sender.track) warn('已由浏览器自动调整音质。');
     }).catch(()=>{
       if(current(p) && p.transceiver.sender.track) warn('无法切换发送音质，当前音频连接已保留。');
     });
   }
   function qualityNote() {
     const direct=[...peers.values()].filter(p=>p.pcm).length;
-    el('quality-note').textContent=direct===peers.size && direct?'当前均为 PCM 直连，音质设置仅影响 Opus。':
-      '限制每路 Opus 发送码率。上行拥堵时可选省流，PCM 不受影响。';
+    el('quality-note').textContent=direct===peers.size && direct?'极速模式下无需调节音质。':
+      '队友听到的声音断续时，可试试「省流」。';
     quality.disabled=direct>0 && direct===peers.size;
   }
   quality.onchange=()=>{
@@ -197,7 +197,7 @@ export function createLiveAudio({send,changed,route}) {
     strip.details.hidden=true;
     strip.meter.value=0;
     strip.status.textContent='未连接';
-    strip.info.textContent='';
+    strip.info.textContent='';strip.info.title='';
   }
   function syncStrips(members) {
     const others=members.filter(m=>!m.self);
@@ -328,7 +328,7 @@ export function createLiveAudio({send,changed,route}) {
         } catch {
           if(owner!==context) return;
           pcm=false;
-          warn('设备不支持极速模式，本次使用 Opus。');
+          warn('设备不支持极速模式，已切换为标准模式。');
         }
       }
       if(owner!==context) return;
@@ -369,8 +369,8 @@ export function createLiveAudio({send,changed,route}) {
         const target=adaptBuffer(p,data.inbound?.jitter,ratio);
         if(target!==p.target) applyBuffer(p,target);
       }
-      p.info.textContent=(p.pcm?'PCM':'Opus')+(route()?.iceTransportPolicy==='relay'?' · 中继往返 ':' · 直连往返 ')+ms(data.rtt)+' · 接收缓冲 '+ms(buffer)+
-        (adaptive?' · 自动目标 '+p.target+' ms':'')+(p.pcm?' · 缺帧 ':' · 丢包 ')+loss+
+      p.info.textContent=(p.pcm?'极速':'标准')+' · 往返 '+ms(data.rtt)+' · 丢失 '+loss;
+      p.info.title='接收缓冲 '+ms(buffer)+(adaptive?' · 目标 '+p.target+' ms':'')+
         (p.cap?' · 发送上限 '+p.cap+' kbps':'')+(kbps?' · 实发 '+kbps+' kbps':'');
     } catch { /* The participant may have left while stats were being sampled. */ }
   }

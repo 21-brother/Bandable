@@ -1,7 +1,7 @@
 const el=id=>document.getElementById('pick-'+id);
 const node=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text});
-const labels={grant:'平台发放',welcome:'初始拨片',approved:'投稿通过',favorite:'曲谱被收藏',unlisted:'投稿下架',relisted:'投稿恢复',
-  published:'发布精校',withdrawn:'撤回精校',removed:'精校下架',restored:'精校恢复',like:'精校获赞',
+const labels={grant:'平台发放',welcome:'初始拨片',approved:'投稿通过',favorite:'曲谱被收藏',unlisted:'投稿停止公开',relisted:'投稿恢复',
+  published:'发布精校',withdrawn:'撤回精校',removed:'精校停止公开',restored:'精校恢复',like:'精校获赞',
   original:'下载原谱',arrangement:'下载当前难度'};
 
 export function createWallet({owner,request,saveFile,login,preview}){

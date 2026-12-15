@@ -6,6 +6,8 @@ import {analyseSections} from '../web/sections.js';
 import {melodyAnalysis} from '../web/melody.js';
 import {chordMap} from '../web/chords.js';
 import {transposeScore} from '../web/transpose.js';
+import {counts} from '../tools/sections/metrics.mjs';
+import {label} from '../tools/sections/data.mjs';
 
 const load=name=>a.importer.ScoreLoader.loadScoreFromBytes(readFileSync(new URL('../seed/'+name+'.gp',import.meta.url)));
 const analyse=score=>analyseSections(score,chordMap(score));
@@ -28,6 +30,24 @@ song.masterBars[17].section={marker:'B',text:''};
 const marked=analyse(song);
 assert.equal(marked.source,'谱面');
 assert.deepEqual(marked.sections.map(s=>[s.start,s.name]),[[0,'开头'],[3,'手写主歌'],[17,'B']]);
+// Do not move, rename or renumber existing anchors, including duplicate names.
+const partial=load('train');
+const anchors=[[0,'Intro'],[12,'Chorus'],[28,'Chorus'],[48,'Outro']];
+for(const [i,text] of anchors)partial.masterBars[i].section={text};
+const mixed=analyse(partial);
+assert.equal(mixed.source,'谱面 + 推测');
+assert.deepEqual(mixed.sections.filter(p=>!p.inferred).map(p=>[p.start,p.name]),anchors);
+assert(mixed.sections.some(p=>p.inferred&&p.start===20&&p.kind==='主歌'));
+assert(mixed.sections.every((s,i)=>!i||s.start>mixed.sections[i-1].start));
+assert.equal(partial.masterBars[20].section,null);
+const plain=load('train');
+for(const t of plain.tracks)for(const staff of t.staves)staff.bars.fill(staff.bars[12]);
+const constant=chordMap(plain);
+assert.equal(analyseSections(plain,constant).source,'未分段');
+// Do not let two guesses claim the same annotated boundary.
+assert.equal(counts([{start:4,type:1}],[{start:3,type:1},{start:5,type:1}],1).hit,1);
+assert.equal(label('Pre-Chorus 2'),2);
+assert.equal(label('A'),-1);
 const short=analyse(load('coast'));
 assert.equal(short.source,'未分段');
 assert.equal(short.sections.length,1);
@@ -113,6 +133,15 @@ console.log('Section detection, transposed melodies, beat density, written marks
   get('whole-song').onclick();
   assert.deepEqual(changes.at(-1),[0,52]);
   parts.dispose();
+  const badge=get('section-source');
+  badge.replaceChildren=(...children)=>{badge.children=children;};
+  const supplemented=mountSections(partial,chordMap(partial),{seek(){},loop(){assert.fail('changed loop');}});
+  assert.equal(badge.children[0].textContent,'仅看原标记');
+  badge.children[0].onclick();
+  assert.deepEqual(supplemented.snapshot().sections.map(s=>s.start),anchors.map(([i])=>i));
+  badge.children[0].onclick();
+  assert.deepEqual(supplemented.snapshot().sections,mixed.sections);
+  supplemented.dispose();
   delete globalThis.document;delete globalThis.cancelAnimationFrame;
 }
 console.log('Navigation, explicit section loops, whole-song position and shift selections passed');

@@ -47,7 +47,7 @@ export function createCollections(render,message,{request,refresh}) {
       editor.close();box.close();draft=[];state=readCollections(null);
     }
     if(!data||saving||revision>=data.revision)return;
-    if(!data.favoriteId){message('收藏夹需要飞牛 0.14.0，请先升级后端');return;}
+    if(!data.favoriteId){message('收藏夹暂不可用，请稍后再试');return;}
     if(editor.open||box.open){editor.close();box.close();message('歌单已更新，请重新打开编辑。');}
     state=readCollections(data);revision=data.revision;previous=JSON.stringify(state);
   }

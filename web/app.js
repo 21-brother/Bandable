@@ -77,10 +77,10 @@ async function refreshCatalog(){
     if(!q&&!offset)featured=result.featured??[];
     if(!q&&!offset&&onlineView())library.splice(0,library.length,...onlineRows);
     if(grouped)await loadChoices();
-    catalogStatus=onlineTotal||q?'':'暂无已上架曲谱';
+    catalogStatus=onlineTotal||q?'':'暂无在线曲谱';
   }catch{
     if(request!==catalogRequest)return;
-    catalogStatus='在线谱库暂不可用，请检查连接和后端版本';
+    catalogStatus='在线谱库暂不可用，请稍后重试';
     onlineRows=[];onlineTotal=0;featured=[];
   }
   render();
@@ -145,7 +145,7 @@ async function syncAccount(me){
   try{
     const result=await hubRequest('cloud',{account:owner});
     if(request!==cloudRequest)return;
-    if(!result.space||!result.organizer)throw Error('请升级飞牛后端至 0.11.0');
+    if(!result.space||!result.organizer)throw Error('个人曲库暂不可用，请稍后重试');
     wallet.sync(owner,result.picks);
     space=result.space;
     reviewIndex=result.reviews??[];
@@ -161,7 +161,7 @@ async function syncAccount(me){
   render();
 }
 async function sendCloud(blob,title,ext,account,difficulty){
-  if(!Number.isFinite(space?.quota))throw Error('云空间未就绪，请确认飞牛后端已升级到 0.11.0 后刷新页面');
+  if(!Number.isFinite(space?.quota))throw Error('暂时无法读取云空间，请稍后重试');
   if(!formats.includes(ext))throw Error('不支持的格式');
   if(blob.size>12*1048576)throw Error('单份曲谱最大 12 MB');
   if(!account||account!==owner)throw Error('账号已变化');
@@ -196,7 +196,7 @@ async function pin(song,control){
 }
 async function unpin(song){
   if(!confirm(song.catalog?'取消收藏《'+song.title+'》？已有歌单不会受影响。':
-    '删除个人云谱《'+song.title+'》及其私人歌单引用？乐队共享的原谱仍会保留并占用额度。'))return;
+    '删除个人云谱《'+song.title+'》并从个人歌单中移除？已分享给乐队的原谱仍会保留并占用空间。'))return;
   const account=owner;
   try{
     await hubRequest('cloud-remove',{account,id:song.id});
@@ -385,7 +385,7 @@ async function remember(song){
   await syncLibrary();
 }
 async function removeRecent(items){
-  if(!confirm('移除'+(items.length>1?'全部': '这条')+'打开记录及对应的浏览器缓存？设备上的原文件和云谱会保留。'))return;
+  if(!confirm('移除'+(items.length>1?'全部': '这条')+'打开记录和本机副本？原文件和云谱会保留。'))return;
   try{
     await store(s=>{let req;for(const row of items)req=s.delete(row.cacheKey);return req;});
     await syncLibrary();
@@ -528,7 +528,7 @@ function render() {
     }
     const label = textSpan(work?.title||song.title);
     const by = document.createElement('small');
-    by.textContent = (song.legacy?'旧版本机缓存 · ':'')+(work?.artists?.map(a=>a.name).join('、') || work?.artist || song.author || song.filename);
+    by.textContent = work?.artists?.map(a=>a.name).join('、') || work?.artist || song.author || song.filename || '';
     if(work)by.textContent+=[song.title!==work.title?song.title:'',song.tracks?song.tracks+' 轨':'',work.versions>1?work.versions+' 版':''].filter(Boolean).map(v=>' · '+v).join('');
     if(song.version)by.textContent+=' · '+song.version;
     if(song.arranger)by.textContent+=' · 改编 '+song.arranger;
@@ -540,15 +540,13 @@ function render() {
       if(chart==='latest'&&song.added)by.textContent+=' · '+new Date(song.added).toLocaleDateString('zh-CN');
       if(chart!=='latest')by.textContent+=' · '+(song[chart]??0)+(chart==='favorites'?' 收藏':' 次打开');
     }
-    if(song.unavailable){row.classList.add('withdrawn');name.disabled=true;by.textContent+=' · 回收站，暂不可用';}
-    else if(song.state==='unlisted')by.textContent+=' · 已下架';
-    else if(song.state==='draft')by.textContent+=' · 未公开';
+    if(song.unavailable){row.classList.add('withdrawn');name.disabled=true;by.textContent=[by.textContent,'暂不可用'].filter(Boolean).join(' · ');}
     if(cloudTab&&song.personalReview){
       const r=song.personalReview;
       row.classList.add('edition-row');
       cover.replaceChildren(Object.assign(document.createElement('span'),{textContent:'校'}));
       by.textContent=(song.reviewOnly?'选择对应原谱':song.localCopy?'匹配本机原谱':'打开并应用')+(r.updated?' · '+new Date(r.updated).toLocaleDateString('zh-CN'):'');
-      const tag=textSpan(r.held?'精校 · 已下架':r.publicationId?(r.publishedCurrent?'精校 · 已发布':'精校 · 有改动'):'精校 · 私人');
+      const tag=textSpan(r.held?'精校 · 已停止公开':r.publicationId?(r.publishedCurrent?'精校 · 已发布':'精校 · 有改动'):'精校 · 私人');
       tag.className='review-flag';by.prepend(tag);
     }else{
       if(onlineView()&&song.editionCount){
@@ -600,7 +598,7 @@ function render() {
     }else if(cloudTab&&song.personalReview){
       const publish=document.createElement('button');
       publish.className='edition-manage';
-      publish.textContent=song.personalReview.held?'下架原因':song.personalReview.publicationId?'管理发布':'发布精校';
+      publish.textContent=song.personalReview.held?'查看原因':song.personalReview.publicationId?'管理发布':'发布精校';
       publish.onclick=()=>editions({write:true,sha:song.sha,account:song.account,title:song.title,digest:song.personalReview.digest});
       actions.append(publish);
     }else{
@@ -619,7 +617,7 @@ function render() {
       }
     }
     if(cloudTab&&song.personalReview){
-      actions.append(button('file-json','下载精校 JSON',()=>reviewAction(song,false)),
+      actions.append(button('file-json','下载精校文件',()=>reviewAction(song,false)),
         button('book-x','删除个人精校',()=>reviewAction(song,true)));
     }
     const format = (song.ext.startsWith('gp')||song.ext==='gtp') ? 'Guitar Pro' : song.ext.toUpperCase();
@@ -632,7 +630,7 @@ function render() {
     }
     const formatCell=textSpan('');
     formatCell.append(textSpan(format));
-    const type=recent?new Date(song.time).toLocaleDateString('zh-CN'):mine||grouped?song.personalReview?'精校数据':song.catalog?'在线谱':'个人云谱':song.tracks?song.tracks+' 轨':'—';
+    const type=recent?new Date(song.time).toLocaleDateString('zh-CN'):mine||grouped?song.personalReview?'精校':song.catalog?'在线谱':'个人云谱':song.tracks?song.tracks+' 轨':'—';
     const version=textSpan(type);
     if(work){
       const peek=document.createElement('button');
@@ -664,7 +662,7 @@ function render() {
     }else if(marked&&!catalog.length){
       empty('还没有播放标签','打开曲谱，点节拍器旁的「标签」，记下想反复练习的位置。','浏览在线谱库',online);
     }else if(!marked&&cloudStatus&&(grouped||mine&&!recent)){
-      empty('云端数据未加载',cloudStatus,'重试',reloadPersonal);
+      empty('暂时无法打开个人曲库',cloudStatus,'重试',reloadPersonal);
     }else if(marked){
       empty('没有匹配的标签','试试其他曲名或标签名称。','清空搜索',()=>{
         el('query').value='';updateFilter();
@@ -1354,13 +1352,13 @@ function displayKey(index,offset=0) {
   band.activeKey=section;
   el('current-key').textContent=keyName(section,band.shift);
   const source=el('key-source');
-  const state={rules:'推测',pending:'分析中…',ai:'AI 辅助推测',fallback:'规则推测'};
+  const state={rules:'推测',pending:'分析中…',ai:'AI 推测',fallback:'推测'};
   source.textContent=band.review?'精校':section.fifths===null ? '' : section.inferred ? state[band.keyMode] : '谱面';
   source.dataset.mode=band.keyMode;
   source.title=!section.inferred ? '' : ({
-    pending:'正在本机分析，暂时显示规则推测结果',
-    ai:'AugmentedNet 结合音符和和弦进行推测，可能存在误判',
-    fallback:'AI 分析未完成，已自动使用乐理规则',rules:'根据音符和和弦进行推测'
+    pending:'正在识别调性，结果可能变化',
+    ai:'自动识别结果仅供参考',
+    fallback:'已根据谱面估算调性',rules:'根据音符和和弦进行推测'
   })[band.keyMode];
   el('original-tonality').hidden=!band.shift || section.fifths===null;
   el('original-tonality').textContent='原调 '+keyName(section);
@@ -1588,10 +1586,10 @@ function loadAnalysis(score,review){
   const banner=el('review-banner');
   el('review-revert').hidden=!band.previewEdition;
   banner.hidden=!review&&!band.context.offlineReview;
-  banner.querySelector('span').textContent=band.context.offlineReview?'云精校暂不可用，已打开本地原谱。重新打开可重试，当前不会写入云端。':review?'已自动应用精校 · '+(band.context.guestCopy?'本机记录':band.context.scope):'';
+  banner.querySelector('span').textContent=band.context.offlineReview?'已打开本地原谱。云精校暂不可用，当前修改不会同步。':review?'已自动应用精校 · '+(band.context.guestCopy?'本机记录':band.context.scope):'';
   el('review-open').classList.toggle('locked',!!review);
   el('review-open').querySelector('span').textContent=review?'编辑精校':'精校';
-  el('review-open').title=review?'使用精校标注，未执行自动分析。点击继续校对或导出。':'校对整首谱的调性、和弦和段落';
+  el('review-open').title=review?'继续校对或导出精校':'校对整首谱的调性、和弦和段落';
   if(review){
     band.keys=result.keys;
     band.keyMode='reviewed';
@@ -1617,7 +1615,7 @@ async function prepareFile(bytes,file,fromRoom=false){
         ({extra,editable,digest}=await hubRequest('extra',ref,undefined,local?4000:undefined));
         if(local&&extra)extra=validateExtra(extra,sha256,score.masterBars);
       }catch(err){
-        if(!local)throw new EditionError('精校数据读取失败，请重试。'+err.message);
+        if(!local)throw new EditionError('暂时无法读取精校，请重试。');
         // Keep the account reference to prevent a personal-copy write over the unread revision.
         return {score,review:null,context:{sha256,scope:'本地原谱',ref,editable:false,offlineReview:true}};
       }
@@ -1692,7 +1690,7 @@ reviewEditor({
     band.context.guestCopy=false;
     loadAnalysis(api.score,extra);
     el('review-banner').querySelector('span').textContent='已保存并应用精校 · '+ctx.scope;
-    message('已保存到'+ctx.scope+'。再次打开相同原谱时直接读取精校数据。');
+    message('已保存到'+ctx.scope+'，下次打开原谱时自动应用。');
   },
   async reset(ctx){
     if(ctx.owner!==band || !ctx.canReset)return;
@@ -1701,7 +1699,7 @@ reviewEditor({
     if(ctx.owner!==band)return;
     band.context.guestCopy=false;
     loadAnalysis(parseScore(band.bytes),null);
-    message('已删除'+(ctx.guestCopy?'本机记录':ctx.scope)+'的精校数据，恢复自动分析。');
+    message('已删除'+(ctx.guestCopy?'本机记录':ctx.scope)+'的精校，已恢复自动分析。');
   }
 });
 
@@ -2083,7 +2081,7 @@ const rehearsal=createRehearsal({
   loadChoices,searchChoices,personal,choices:()=>uniqueSongs([...library,...cloud,current].filter(s=>s&&!s.unavailable&&s.ext!=='pdf')),
   show,getFile,prepareFile,closeReader,shiftBy,applyLoop,refreshTools,startFollowing,message,setPerformers,cancelPrecount,
   nickname:()=>community.nickname()||readPref(musicianKey(),''),
-  roomPass:()=>community.handles()?hubRequest('room-pass',{account:community.account()}):Promise.reject(Error('请先升级后端至 0.18.0 以使用公开昵称')),
+  roomPass:()=>community.handles()?hubRequest('room-pass',{account:community.account()}):Promise.reject(Error('暂时无法进入排练室，请稍后再试')),
   remember:name=>writePref(musicianKey(),name)
 });
 render();

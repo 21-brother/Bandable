@@ -77,10 +77,10 @@ export function registrationForm(request){
           'expired-callback':()=>set('验证已过期，请重试'),
           'error-callback':()=>set('验证失败，请重试')
         });
-      }else throw Error('请升级飞牛后端后再注册');
+      }else throw Error('注册暂不可用，请稍后再试');
     }catch(e){
       if(current!==epoch)return;
-      status.textContent=/操作不存在|接口不存在|请先登录/.test(e.message)?'请升级飞牛后端至 0.6.0 或更新版本后再注册':e.message;
+      status.textContent=/操作不存在|接口不存在|请先登录/.test(e.message)?'注册暂不可用，请稍后再试':e.message;
       retry.textContent='重试';retry.hidden=false;
     }
   }
@@ -95,7 +95,7 @@ export function registrationForm(request){
     nickname.required=signup;
     el('nickname-field').hidden=nickname.disabled=!signup;
     el('account-name').placeholder=signup?'唯一，不公开显示':'请输入登录用户名';
-    el('account-hint').textContent=signup?'用户名不能重复。昵称可以修改，不影响登录。':'使用用户名和密码登录。旧账号仍可用原登录名。';
+    el('account-hint').hidden=!signup;
     el('account-title').textContent=signup?'注册乐队有谱账号':'乐队有谱账号';
     el('login').hidden=el('login').disabled=el('register').hidden=signup;
     el('back-login').hidden=submit.hidden=check.hidden=!signup;

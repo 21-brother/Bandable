@@ -107,9 +107,9 @@ export function createCheck(request,current) {
       button.classList.toggle('running',!!id);
     }
     el('check-heading').textContent=active?'延迟测试 · '+count+' 人':id?'房主邀请你测试延迟':'延迟测试';
-    el('check-intro').textContent=unsupported?'当前浏览器不支持 WebRTC 直连。':active?
+    el('check-intro').textContent=unsupported?'此浏览器不支持延迟测试。':active?
       (count===1?'等待其他成员加入。可以收起面板，测试会继续。':'实时显示你与每位成员的'+(s.route?.iceTransportPolicy==='relay'?'中继':'直连')+'往返时间。收起面板后继续测试。'):
-      id?'加入后将与所有参测成员互发模拟数据包。无需开麦，也不会加入收听。':'房主发起后，成员可自行选择加入。';
+      id?'测量你与队友之间的延迟，无需开麦或收听。':'房主发起后，成员可自行选择加入。';
     const action=el('check-action');
     action.textContent=active?(s.host?'结束测试':'退出测试'):id?'加入测试':'发起测试';
     action.disabled=!!pending || unsupported || (!id && !s.host);
@@ -136,11 +136,11 @@ export function createCheck(request,current) {
         for(let i=0;i<3;i++) row.insertCell();
       }
       const [name,median,p95,loss]=row.cells;
-      name.lastChild.textContent=m.testing?profiles.find(p=>p.kbps===m.rate)?.name+' · '+m.rate+' kbps':'';
+      name.lastChild.textContent=m.testing?profiles.find(p=>p.kbps===m.rate)?.name||'':'';
       const p=peers.get(m.probe),data=p?.channel.summary();
       const failed=p && (p.failed || ['failed','closed'].includes(p.pc.connectionState) || (!p.channel.ready() && Date.now()-p.since>10000));
       const state=m.stale?'离线':!m.testing?'未加入':failed?'连接失败':!p?.channel.ready()?'连接中':
-        !data.sent?'采样中':data.median==null?'无回包':'';
+        !data.sent?'采样中':data.median==null?'未响应':'';
       median.textContent=state || ms(data.median);
       median.className=state?'':data.median<40?'good':data.median<90?'fair':'poor';
       if(m.testing && !m.stale) s.direct[m.uid]={text:median.textContent,tone:median.className};

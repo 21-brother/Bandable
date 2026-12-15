@@ -39,7 +39,7 @@ const dest=new URL('../dist/deploy/worker/',import.meta.url);
 const readBuild=file=>readFileSync(fileURLToPath(new URL(file,dest)));
 const files=readdirSync(fileURLToPath(new URL('public/',dest)),{recursive:true});
 for(const file of files)assert(!/(^|[\\/])(scores|seed|storage|work)([\\/]|$)|[.](riffpack|gtp|gp[345x]?|mxl|musicxml|pdf|sqlite|db|fpk|wav|ogg|webm)$/i.test(file),'Unexpected data in Worker assets: '+file);
-for(const name of ['harmony.js','harmony-features.js','harmony-refine.js','harmony-weights.js','harmony-bass.js','chords.js','annotations.js','catalog.js','catalog.css','artist-aliases.js','artist-scan.js','works.js','work-editor.js','works.css','personal.js','markers.js','markers.css','collections.js','submissions.js','support.js','room.js','workspace.js','app.js','hub.js']){
+for(const name of ['sections.js','section-cues.js','section-model.js','section-weights.js','section-priors.js','section-strip.js','harmony.js','harmony-features.js','harmony-refine.js','harmony-weights.js','harmony-bass.js','chords.js','annotations.js','catalog.js','catalog.css','artist-aliases.js','artist-scan.js','works.js','work-editor.js','works.css','personal.js','markers.js','markers.css','collections.js','submissions.js','support.js','room.js','workspace.js','app.js','hub.js']){
   assert(files.includes(name));
   assert(readBuild('public/'+name).equals(readFileSync(new URL('../web/'+name,import.meta.url))));
 }

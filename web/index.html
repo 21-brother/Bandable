@@ -23,6 +23,8 @@
   <link rel="stylesheet" href="/discover.css">
   <link rel="stylesheet" href="/markers.css">
   <link rel="stylesheet" href="/editions.css">
+  <link rel="stylesheet" href="/reader-deck.css">
+  <script type="module" src="/reader-rails.js"></script>
   <script defer src="/icons/dist/umd/lucide.min.js"></script>
   <script defer src="/alpha/dist/alphaTab.min.js"></script>
   <script type="module" src="/app.js"></script>
@@ -127,7 +129,7 @@
         <section class="panel utility" aria-label="账号操作">
           <button id="admin-open" hidden><i data-lucide="shield-check"></i><span>进入管理后台</span><i data-lucide="chevron-right"></i></button>
           <button id="password-change" hidden><i data-lucide="key-round"></i>修改密码<i data-lucide="chevron-right"></i></button>
-          <button id="copy-id">复制账号 ID<i data-lucide="copy"></i></button>
+          <button id="copy-id" hidden>复制账号 ID<i data-lucide="copy"></i></button>
           <button id="my-picks">我的拨片 <b id="pick-profile"></b></button>
           <button id="my-submissions">我的投稿<i data-lucide="file-music"></i></button>
           <button id="my-feedback">我的反馈与举报<i data-lucide="messages-square"></i></button>
@@ -233,7 +235,7 @@
     <div class="bar"><div class="catalog-title"><h2 id="heading">探索曲谱</h2><span id="item-count" aria-live="polite"></span></div>
       <select id="review-filter" hidden aria-label="个人云谱范围">
         <option value="all">全部曲谱与精校</option><option value="upload">我上传的曲谱</option>
-        <option value="reviewed">我的精校数据</option><option value="published">已发布精校</option><option value="only">待匹配原谱</option>
+        <option value="reviewed">我的精校</option><option value="published">已发布精校</option><option value="only">待匹配原谱</option>
       </select>
       <select id="favorite-scope" aria-label="筛选收藏范围" hidden><option value="all">全部收藏的曲谱</option><option value="default">仅默认收藏夹</option></select>
       <button id="create-list" hidden><i data-lucide="list-plus"></i>新建歌单</button>
@@ -256,7 +258,7 @@
       <button id="empty-action" class="primary"></button>
     </div>
   </section>
-  <footer><span>本地打开支持 Guitar Pro（含 .gtp）、MusicXML、MXL和 PDF</span><button id="credits">关于与许可</button></footer>
+  <footer><span>本地打开支持 Guitar Pro（含 .gtp）、MusicXML、MXL 和 PDF</span><button id="credits">关于乐队有谱</button></footer>
   </div>
 </main>
 <main class="wrap" id="reader" hidden>
@@ -297,43 +299,45 @@
     <div id="jam-warning" role="status" hidden></div>
     <div id="team-bar" hidden><b></b><span id="team-hint"></span><button id="note-open"><i data-lucide="message-square"></i>乐队标注</button><button id="config-save">保存配置</button></div>
     <div class="deck">
-    <button id="fold" aria-expanded="true" aria-controls="band" title="显示或收起轨道"><i data-lucide="panel-left"></i><span>轨道</span></button>
-    <div class="transport">
-      <button id="stop" aria-label="回到开头" title="回到开头"><i data-lucide="skip-back"></i></button>
-      <button id="play" disabled class="primary"><i data-lucide="play"></i><i data-lucide="pause"></i><span id="play-label">播放</span></button>
-      <button id="punch" disabled title="录制当前轨道 · 按小节预备" aria-label="录制当前轨道" aria-pressed="false"><i></i><span>录制</span></button>
-      <div class="timeline"><div><span id="elapsed">0:00</span><span id="duration">0:00</span></div><input type="range" min="0" max="1" value="0" id="seek" aria-label="播放进度" disabled></div>
-      <select aria-label="播放速度" id="speed"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select>
-      <button id="practice-tools" aria-controls="practice-options" aria-expanded="false"><span>变调 / 循环</span><i data-lucide="chevron-down"></i></button>
-    </div>
-    <select aria-label="选择声部" id="track"></select>
-    <div id="notation" role="group" aria-label="谱表显示">
-      <button type="button" data-mode="2">五线谱</button>
-      <button type="button" data-mode="3" id="tab-mode">六线谱</button>
-      <button type="button" data-mode="1" id="both-mode">双谱</button>
-    </div>
-    <div class="tools">
-      <label class="tempo" title="节拍器"><input type="checkbox" id="click"><i data-lucide="timer"></i>节拍器</label>
-      <button id="annotation-tools" title="标注" aria-controls="annotation-options" aria-expanded="false"><i data-lucide="palette"></i>标注<i data-lucide="chevron-down"></i></button>
-      <button id="visual-toggle" aria-expanded="false" title="指板 / 钢琴窗" aria-label="指板 / 钢琴窗"><i data-lucide="piano"></i></button>
-      <button id="reader-settings" title="六线谱与调性设置" aria-label="六线谱与调性设置"><i data-lucide="settings-2"></i></button>
-    </div>
-    <button id="focus" title="专注看谱" aria-label="专注看谱" aria-pressed="false"><i data-lucide="maximize-2"></i><i data-lucide="minimize-2"></i></button>
-    </div>
-    <div class="reading-bar">
-      <label for="score-layout"><i data-lucide="panels-top-left"></i>布局</label>
-      <select id="score-layout" aria-label="看谱布局">
-        <option value="vertical">纵向滚动</option><option value="horizontal">横向滚动</option><option value="pages">分页看谱</option>
-      </select>
-      <div id="page-turn" hidden>
-        <button id="score-prev" aria-label="上一页谱"><i data-lucide="chevron-left"></i></button>
-        <span id="score-page" aria-live="polite"></span>
-        <button id="score-next" aria-label="下一页谱"><i data-lucide="chevron-right"></i></button>
+      <div class="transport">
+        <button id="stop" aria-label="回到开头" title="回到开头"><i data-lucide="skip-back"></i></button>
+        <button id="play" disabled class="primary"><i data-lucide="play"></i><i data-lucide="pause"></i><span id="play-label">播放</span></button>
+        <button id="punch" disabled title="录制当前轨道 · 按小节预备" aria-label="录制当前轨道" aria-pressed="false"><i></i><span>录制</span></button>
+        <div class="timeline"><div><span id="elapsed">0:00</span><span id="duration">0:00</span></div><input type="range" min="0" max="1" value="0" id="seek" aria-label="播放进度" disabled></div>
+        <select aria-label="播放速度" id="speed"><option value=".5">0.5×</option><option value=".75">0.75×</option><option value="1" selected>1.0×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option></select>
+        <button id="practice-tools" title="变调、循环与预备拍" aria-label="变调、循环与预备拍" aria-controls="practice-options" aria-expanded="false"><i class="compact-practice" data-lucide="sliders-horizontal"></i><span>变调 / 循环</span><i data-lucide="chevron-down"></i></button>
+        <div class="tools play-tools"><label class="tempo" title="节拍器"><input type="checkbox" id="click" aria-label="节拍器"><i data-lucide="timer"></i><span>节拍器</span></label></div>
+        <button id="focus" title="专注看谱" aria-label="专注看谱" aria-pressed="false"><i data-lucide="maximize-2"></i><i data-lucide="minimize-2"></i></button>
       </div>
-      <button id="pick-loop" type="button" aria-pressed="false" title="依次点选起止音符来循环，可跨页"><i data-lucide="scan"></i><span>框选</span></button>
-      <button id="mark-add" disabled title="在当前播放位置添加个人标签" aria-label="添加播放标签"><i data-lucide="bookmark-plus"></i><span>标签</span></button>
-      <div id="mark-strip" hidden role="group" aria-label="本谱的个人播放标签"></div>
-      <small>点「标签」记下当前位置，开启循环时同时保存循环范围</small>
+      <div class="reading-bar">
+        <div class="score-view">
+          <button id="fold" aria-expanded="true" aria-controls="band" title="显示或收起轨道" aria-label="显示或收起轨道"><i data-lucide="panel-left"></i><span>轨道</span></button>
+          <select aria-label="选择声部" id="track"></select>
+          <div id="notation" role="group" aria-label="谱表显示">
+            <button type="button" data-mode="2">五线谱</button>
+            <button type="button" data-mode="3" id="tab-mode">六线谱</button>
+            <button type="button" data-mode="1" id="both-mode">双谱</button>
+          </div>
+          <select id="score-layout" aria-label="看谱布局">
+            <option value="vertical">纵向滚动</option><option value="horizontal">横向滚动</option><option value="pages">分页看谱</option>
+          </select>
+        </div>
+        <div class="tools score-tools">
+          <button id="pick-loop" type="button" aria-pressed="false" title="依次点选起止音符来循环，可跨页"><i data-lucide="scan"></i><span>框选</span></button>
+          <button id="mark-add" disabled title="记录当前位置，开启循环时同时保存循环范围" aria-label="添加播放标签"><i data-lucide="bookmark-plus"></i><span>标签</span></button>
+          <button id="annotation-tools" title="标注" aria-label="标注设置" aria-controls="annotation-options" aria-expanded="false"><i data-lucide="palette"></i>标注<i data-lucide="chevron-down"></i></button>
+          <button id="visual-toggle" aria-expanded="false" title="指板 / 钢琴窗" aria-label="指板 / 钢琴窗"><i data-lucide="piano"></i></button>
+          <button id="reader-settings" title="六线谱与调性设置" aria-label="六线谱与调性设置"><i data-lucide="settings-2"></i></button>
+        </div>
+      </div>
+      <div class="score-extras">
+        <div id="page-turn" hidden>
+          <button id="score-prev" aria-label="上一页谱"><i data-lucide="chevron-left"></i></button>
+          <span id="score-page" aria-live="polite"></span>
+          <button id="score-next" aria-label="下一页谱"><i data-lucide="chevron-right"></i></button>
+        </div>
+        <div id="mark-strip" hidden role="group" aria-label="本谱的个人播放标签"></div>
+      </div>
     </div>
     <div id="practice-options" hidden>
       <div class="steps" role="group" aria-label="整曲变调">
@@ -365,7 +369,8 @@
         <button data-format="roman">罗马级数</button>
         <button data-format="number">数字级数</button>
       </div>
-      <span id="annotation-hint"></span>
+      <button id="annotation-help" type="button" aria-expanded="false" aria-controls="annotation-hint" aria-label="标注说明" title="标注说明"><i data-lucide="circle-help"></i></button>
+      <span id="annotation-hint" hidden></span>
     </div>
     <div id="harmony-info">
       <div id="now-key">
@@ -375,7 +380,13 @@
       </div>
       <button id="analysis-toggle" aria-expanded="false" aria-controls="key-route chord-legend">分析<i data-lucide="chevron-down"></i></button>
       <div id="key-route" hidden><span>转调</span><div id="key-points" role="group" aria-label="跳转到调性段落"></div></div>
-      <div id="chord-legend" role="status" hidden></div>
+      <div class="chord-row">
+        <div id="chord-legend" role="status" hidden></div>
+        <div class="rail-nav" data-scroll="chord-legend" hidden>
+          <button type="button" aria-label="向前浏览和弦" aria-controls="chord-legend"><i data-lucide="chevron-left"></i></button>
+          <button type="button" aria-label="向后浏览和弦" aria-controls="chord-legend"><i data-lucide="chevron-right"></i></button>
+        </div>
+      </div>
     </div>
     <section id="structure" aria-label="歌曲段落">
       <div class="structure-head">
@@ -386,7 +397,11 @@
         <button id="whole-song" aria-pressed="true" title="选中整首歌，保留当前位置和循环开关">整首歌</button>
         <button id="loop-selection" hidden>循环选段</button>
         <button id="repeat-section" aria-pressed="false"><i data-lucide="repeat"></i><span>循环整首</span></button>
-        <button id="review-open" title="校对和弦、调性和段落"><i data-lucide="book-check"></i><span>精校</span></button>
+        <button id="review-open" title="校对和弦、调性和段落" aria-label="精校"><i data-lucide="book-check"></i><span>精校</span></button>
+        <div class="rail-nav" data-scroll="section-strip" hidden>
+          <button type="button" aria-label="向前浏览段落" aria-controls="section-strip"><i data-lucide="chevron-left"></i></button>
+          <button type="button" aria-label="向后浏览段落" aria-controls="section-strip"><i data-lucide="chevron-right"></i></button>
+        </div>
       </div>
       <div id="section-strip" role="group" aria-label="点击跳转，拖动或按住 Shift 点击选择连续段落，点击循环选段后生效"></div>
     </section>
@@ -406,7 +421,7 @@
   <strong id="organize-song"></strong>
   <div class="lineup"><b>保存位置 · 可多选</b><button id="organize-create"><i data-lucide="plus"></i>新建歌单</button></div>
   <div id="list-options"></div>
-  <small>选中任一位置即可在「我的收藏」找到曲谱。取消全部勾选即可移出收藏。</small>
+  <small>加入歌单即收藏，取消全部勾选即可移出收藏。</small>
   <div class="room-actions"><button id="organize-cancel">取消</button><button id="organize-save" class="primary">保存</button></div>
 </dialog>
 <dialog id="list-box" class="jam-panel collection-panel" aria-labelledby="list-heading">
@@ -426,7 +441,7 @@
     </div>
     <label>排练昵称<input id="room-name" required maxlength="20" placeholder="如 小林"></label>
     <label id="enter-code" hidden>房间号<input id="room-code" maxlength="12" placeholder="输入 8 位房间号" autocomplete="off" spellcheck="false"></label>
-    <label id="route-row">音频连接<select id="room-route"><option value="direct">局域网优先 · 设备直连</option><option value="relay" disabled>服务器中继 · 未配置 TURN</option></select></label>
+    <label id="route-row">音频连接<select id="room-route"><option value="direct">设备直连</option><option value="relay" disabled>中继暂不可用</option></select></label>
     <p id="room-help"></p>
     <button id="room-submit" type="submit" class="primary">创建房间</button>
   </form>
@@ -466,19 +481,19 @@
     </div>
     <p id="live-help"></p><p id="live-error" role="alert"></p>
     <ul id="roster" aria-label="排练成员与监听音量"></ul>
-    <small class="mix-tip">M 静音　S 独奏　音量仅影响你自己 · 延迟为服务器往返</small>
+    <small class="mix-tip">M 静音　S 独奏　音量仅影响自己</small>
   <details id="live-advanced">
   <summary>设备与音质</summary>
     <label>我的输入<select id="live-input"><option value="">系统默认输入</option></select></label>
     <meter id="live-level" min="0" max="1" value="0" aria-label="输入电平"></meter>
     <label>发送音质<select id="live-quality">
-      <option value="24">省流 · 24 kbps</option>
-      <option value="48" selected>均衡 · 48 kbps</option>
-      <option value="96">高音质 · 96 kbps</option>
+      <option value="24">省流</option>
+      <option value="48" selected>均衡</option>
+      <option value="96">高音质</option>
     </select></label>
     <small id="quality-note"></small>
-  <label class="live-mode">传输模式<select id="live-mode">
-    <option value="opus">标准 · Opus</option><option value="pcm">局域网极速 · PCM</option>
+  <label class="live-mode">音频模式<select id="live-mode">
+    <option value="opus">标准</option><option value="pcm">局域网极速</option>
   </select></label>
   <small id="live-mode-note"></small>
     <label>接收缓冲<select id="live-buffer">
@@ -486,9 +501,9 @@
       <option value="0">低延迟 · 尽量小</option><option value="25">均衡 · 25 ms</option><option value="60">稳定 · 60 ms</option>
     </select></label>
     <label class="live-check"><input type="checkbox" id="live-echo">外放时开启回声消除</label>
-    <small id="live-device">乐器模式关闭自动增益和降噪。优先使用声卡硬件直通监听自己。</small>
+    <small id="live-device">建议戴耳机，避免回声。</small>
   <small id="live-output"></small>
-  <small class="live-note">自动模式按每位队友的网络抖动或缺帧调整缓冲目标。实际缓冲可能不同，直连往返不等于听到声音的延迟。</small>
+  <small class="live-note">声音断续时，可将接收缓冲调为「稳定」。</small>
   </details>
 
     </div></div>
@@ -525,10 +540,10 @@
 </dialog>
 <dialog id="timing-box" class="jam-panel" aria-labelledby="timing-heading">
   <div class="pref-head"><h2 id="timing-heading">延迟校准</h2><button id="timing-close" aria-label="关闭校准"><i data-lucide="x"></i></button></div>
-  <p>进房后自动校时。合练时，鼓点和伴奏按本机播放补偿提前启动。</p>
+  <p>进房后自动校准。若鼓点和伴奏对不齐，可重新测量。</p>
   <dl>
     <dt>到服务器的往返</dt><dd id="timing-net"></dd>
-    <dt>服务器时钟 − 本机</dt><dd id="timing-clock"></dd>
+    <dt>与房间的时差</dt><dd id="timing-clock"></dd>
     <dt>本机声音往返</dt><dd id="timing-echo"></dd>
     <dt>播放补偿</dt><dd id="timing-out"></dd>
   </dl>
@@ -543,18 +558,18 @@
   <div class="pref-head"><h2 id="check-heading">延迟测试</h2><button id="check-close" aria-label="收起测试"><i data-lucide="x"></i></button></div>
   <p id="check-intro"></p>
   <label class="check-choice">我的音质<select id="check-quality" aria-label="我的测试音质">
-    <option value="24">省流 · 24 kbps</option><option value="48" selected>均衡 · 48 kbps</option><option value="96">高音质 · 96 kbps</option>
+    <option value="24">省流</option><option value="48" selected>均衡</option><option value="96">高音质</option>
   </select></label>
-  <small>同步调整我的 Opus 发送上限，PCM 不受影响。</small>
+  <small>同时调整标准模式的发送音质。</small>
   <section id="check-report" hidden>
     <table id="check-table">
-      <thead><tr><th>成员 / 音质</th><th>往返中位数</th><th>P95</th><th>未返回</th></tr></thead>
+      <thead><tr><th>成员 / 音质</th><th>常见延迟</th><th>高延迟</th><th>未响应</th></tr></thead>
       <tbody id="check-rows"></tbody>
     </table>
-    <small>按所选音质每 10 ms 模拟一包，滚动统计最近 200 包。请保持页面在前台。</small>
+    <small>测试时请保持页面在前台。</small>
     <details><summary>怎么看结果？</summary>
-      <small>95% 的回包在 P95 时间内到达。超过 650 ms 或本地拥堵跳过的包计入未返回。若大包反复偏慢，可以试试省流。</small>
-      <small>测量的是数据通道往返，不含声卡、编解码和播放缓冲。</small>
+      <small>常见延迟取中位数，95% 的往返时间不超过「高延迟」列的数值。未响应较多时，可试试「省流」。</small>
+      <small>这里只测网络往返时间，实际听到声音会更晚。</small>
     </details>
   </section>
   <p id="check-error" role="alert"></p>
@@ -578,11 +593,11 @@
       <option value="auto">按低音自动选择</option>
     </select></label>
     <label>最大品位<input id="max-fret" type="number" min="1" max="24" step="1" required></label>
-    <p>可选 1–24 品。钢琴上下谱表共用一把吉他的弦位，优先保留上谱表旋律。无法同时按下的音仍会在五线谱中显示并播放。已有的指法和鼓谱保持不变。</p>
+    <p>可选 1–24 品。转为六线谱时优先保留旋律，弹不到的音仍可在五线谱中查看。</p>
     <button id="setup-current" type="button">当前轨道 · 调弦与变调夹</button>
     <h3><i data-lucide="music"></i>调性分析</h3>
     <label>AI 辅助识别调性与转调<input type="checkbox" id="ai-keys"></label>
-    <p>精校谱直接读取已确认的标注。普通谱优先采用原谱标注，缺失时由本机模型辅助判断。关闭后只用乐理规则。</p>
+    <p>优先使用精校和原谱标注。自动识别结果仅供参考。</p>
     <div class="url-actions"><button type="button" id="reset-tab">恢复默认</button><button class="primary">保存设置</button></div>
   </form>
 </dialog>
@@ -641,13 +656,13 @@
   <div id="review-chords"></div>
   </aside>
   </section>
-  <p id="review-help">原谱保持不变。精校数据单独保存，换设备可导入 JSON。</p>
+  <p id="review-help">保存精校不会修改原谱。</p>
   <p id="review-error" role="alert"></p>
   <div class="review-footer">
     <button id="review-reset">恢复自动分析</button>
     <input hidden type="file" id="review-file" accept=".json">
-    <button id="review-import">导入 JSON</button>
-    <button id="review-export">导出 JSON</button>
+    <button id="review-import">导入精校</button>
+    <button id="review-export">导出精校</button>
     <button id="review-cloud" hidden>另存到个人云</button>
     <button class="primary" id="review-save">保存精校</button>
   </div>
@@ -669,7 +684,7 @@
     <summary>获取与使用规则</summary>
     <p>首次加入送 100 个。每次下载在线原谱或当前难度谱消耗 10 个，在线看谱和练习免费。</p>
     <p>投稿通过审核或发布精校获得 30 个。更新精校不重复发放。其他用户首次收藏你的曲谱或点赞你的精校，各奖励 5 个，同一用户对同一原谱只计一次。</p>
-    <p>曲谱或精校下架、撤回已发布精校扣回 30 个。恢复上架返还 30 个。余额不足时仍可在线练习。</p>
+    <p>曲谱或精校停止公开时扣回 30 个，恢复公开后返还 30 个。余额不足仍可在线练习。</p>
   </details>
   <h3>拨片明细</h3>
   <div id="pick-entries"></div>
@@ -701,13 +716,15 @@
   </section>
   <p id="edition-status" role="status"></p>
 </dialog>
-<dialog id="about"><form method="dialog"><button aria-label="关闭"><i data-lucide="x"></i></button></form>
-<h2>乐队有谱 · Bandable</h2>
+<dialog id="about" aria-labelledby="about-title"><form method="dialog"><button aria-label="关闭"><i data-lucide="x"></i></button></form>
+<h2 id="about-title">乐队有谱 · Bandable</h2>
 <p>乐队曲谱与在线排练平台</p>
-<p>调性分析使用 <a href="https://github.com/napulen/AugmentedNet" target="_blank" rel="noopener">AugmentedNet</a> 的本地调性模型，© 2021 Néstor Nápoles López · <a href="/AugmentedNet-LICENSE.txt" target="_blank">MIT 许可</a>。</p>
-<p>上传的私人原谱使用个人云空间。收藏只记录在线曲目的引用，已收藏的曲目下架后仍可打开，移入回收站后暂不可用。下载直接保存文件到设备。最近打开保存在本机，清除网站数据会移除本机记录。</p>
-<p>吉他练习为自制曲谱。钢琴谱取自 <a href="https://github.com/musetrainer/library" target="_blank" rel="noopener">MuseTrainer 公版曲库</a>。</p>
-<p>制谱与回放使用 alphaTab 1.9.0 © Daniel Kuschny · <a href="/alpha/LICENSE" target="_blank">MPL 2.0</a> · <a href="/alpha/dist/alphaTab.js" target="_blank">未压缩代码</a> · <a href="https://github.com/CoderLine/alphaTab/tree/v1.9.0" target="_blank" rel="noopener">源码</a>。<a href="/alpha/dist/soundfont/LICENSE" target="_blank">音色许可</a> · <a href="/alpha/dist/font/Bravura-OFL.txt" target="_blank">字体许可</a> · <a href="/icons/LICENSE" target="_blank">Lucide 图标许可</a></p></dialog>
+<p>曲谱收集自互联网，如有侵权，请通过「提交反馈」联系我们删除。</p>
+<details><summary>开源组件与许可</summary>
+<p><a href="https://github.com/napulen/AugmentedNet" target="_blank" rel="noopener">AugmentedNet</a> © 2021 Néstor Nápoles López · <a href="/AugmentedNet-LICENSE.txt" target="_blank">MIT 许可</a>。</p>
+<p>alphaTab 1.9.0 © Daniel Kuschny · <a href="/alpha/LICENSE" target="_blank">MPL 2.0</a> · <a href="/alpha/dist/alphaTab.js" target="_blank">未压缩代码</a> · <a href="https://github.com/CoderLine/alphaTab/tree/v1.9.0" target="_blank" rel="noopener">源码</a>。<a href="/alpha/dist/soundfont/LICENSE" target="_blank">音色许可</a> · <a href="/alpha/dist/font/Bravura-OFL.txt" target="_blank">字体许可</a> · <a href="/icons/LICENSE" target="_blank">Lucide 图标许可</a></p>
+</details>
+</dialog>
 <dialog class="hub" id="cloud-confirm" aria-labelledby="cloud-title">
   <div class="pref-head"><h2 id="cloud-title">上传到个人云谱</h2><button data-close aria-label="关闭">×</button></div>
   <strong id="cloud-summary"></strong>
@@ -724,14 +741,14 @@
     <label>曲名<input name="title" required maxlength="150"></label>
     <label>原作艺人<input name="author" required maxlength="100"></label>
     <label>主要乐器<select name="instrument"><option>乐队合奏</option><option>木吉他</option><option>电吉他</option><option>钢琴</option><option>贝斯</option><option>鼓</option><option>其他</option></select></label>
-    <p class="hint">审核通过后，系统将自动评估整谱难度。PDF 无法自动评级。</p>
+    <p class="hint">审核通过后自动评估难度，PDF 除外。</p>
     <label>版本名称<input name="version" maxlength="100"></label>
     <label>本版改编者<input name="arranger" maxlength="100"></label>
     <label>本版制谱者<input name="transcriber" maxlength="100"></label>
     <label>来源（仅供审核）<input name="source" maxlength="100" required placeholder="作品出处或链接"></label>
     <label>授权依据<select name="rights" required><option value="">请选择</option><option value="original">本人原创</option><option value="licensed">已取得授权</option><option value="public-domain">公有领域</option></select></label>
     <label class="wide">核验说明（仅用于审核）<textarea name="evidence" rows="3" maxlength="600" required placeholder="请说明词曲和编配的权利归属、授权范围或可核验链接。请勿填写密钥或隐私信息。"></textarea></label>
-    <label class="wide consent"><input type="checkbox" name="confirmed" required>我确认有权授权平台公开展示、播放和提供原谱下载。管理员审核通过后上架。</label>
+    <label class="wide consent"><input type="checkbox" name="confirmed" required>我确认有权授权平台公开展示、播放和提供原谱下载。审核通过后公开。</label>
     <button class="primary wide">提交审核</button>
   </form>
   <div id="submission-history"></div>
@@ -1022,18 +1039,18 @@
 <dialog class="hub" id="mark-source" aria-labelledby="mark-source-heading">
  <div class="pref-head"><h2 id="mark-source-heading">选择对应原谱</h2><button data-close aria-label="关闭">×</button></div>
  <strong id="mark-source-name"></strong>
- <p>此设备没有原谱缓存，云端也没有可访问的版本。选择同一份原谱即可跳到标签位置，文件不会上传。</p>
+ <p>请选择添加标签时使用的原谱。文件不会上传。</p>
  <input id="mark-original" aria-label="选择原谱" type="file" accept=".gp,.gtp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl">
 </dialog>
 <dialog class="hub" id="account-box" aria-labelledby="account-title">
  <div class="pref-head"><h2 id="account-title">乐队有谱账号</h2><button data-close aria-label="关闭"><i data-lucide="x"></i></button></div>
  <form id="account-form">
    <label>用户名<input id="account-name" autocomplete="username" required maxlength="24" placeholder="请输入登录用户名" autocapitalize="none" spellcheck="false"></label>
-   <label id="nickname-field" hidden>公开昵称<input id="signup-nickname" autocomplete="nickname" maxlength="24" disabled placeholder="可重名，例如小林"><small>公开显示示例 <b id="nickname-preview">小林#123456</b>，实际编号由系统随机分配。</small></label>
+   <label id="nickname-field" hidden>公开昵称<input id="signup-nickname" autocomplete="nickname" maxlength="24" disabled placeholder="可重名，例如小林"><small>其他人会看到 <b id="nickname-preview">小林#123456</b>，编号随机生成。</small></label>
    <label>密码<input id="account-password" type="password" required autocomplete="current-password" minlength="8" maxlength="128" placeholder="至少 8 个字符"></label>
-   <p id="account-hint">使用用户名和密码登录。旧账号仍可用原登录名。</p>
+   <p id="account-hint" hidden>用户名不能重复，昵称可随时修改。</p>
    <p id="signup-notice" role="status" hidden></p>
-   <label id="inviter-field" hidden>邀请人用户名（选填）<input id="signup-inviter" maxlength="24" disabled autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="填写邀请人提供的登录用户名"><small>仅记录邀请关系，不发放拨片。请勿填写公开昵称或邀请码。</small></label>
+   <label id="inviter-field" hidden>邀请人用户名（选填）<input id="signup-inviter" maxlength="24" disabled autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="填写邀请人提供的登录用户名"><small>请填写登录用户名，勿填昵称或邀请码。</small></label>
    <label id="signup-code-field" hidden>注册邀请码<input id="signup-code" maxlength="48" disabled autocomplete="off" placeholder="请输入平台邀请码，区别于乐队邀请码" spellcheck="false"></label>
    <div id="signup-check" hidden>
      <div id="captcha-widget"></div>

@@ -443,6 +443,7 @@ export function createSupport({app,view,redraw,home,login,button,open,run,refres
     nav.querySelector('[data-kind="list"]').hidden=root;
     if(!root||user!==me?.id){panelQuota.close();gate.close();el('pick-grant').close();el('bulletin-box').close();}
     el('account-role').classList.toggle('is-admin',admin);
+    el('copy-id').hidden=!admin;
     el('my-feedback').hidden=el('feedback').hidden=!home().support;
     if(!admin){
       queryId++;rows.replaceChildren();el('audit-page').replaceChildren();

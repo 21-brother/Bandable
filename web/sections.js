@@ -1,14 +1,17 @@
 import {melodyAnalysis} from './melody.js';
+import {arrangementCues,textureDistance} from './section-cues.js';
+import {predict,kinds} from './section-model.js';
+import priors from './section-priors.js';
 
 const mean=values=>values.reduce((sum,v)=>sum+v,0)/Math.max(1,values.length);
-const clamp=x=>Math.max(0,Math.min(1,x));
 
 // Per-bar texture from the original arrangement, independent of the practice mix.
 function describe(score,harmony,melody) {
+  const cues=arrangementCues(score);
   const tracks=score.tracks.map(track=>({track,lead:track===melody?.track,drums:track.isPercussion}));
   return score.masterBars.map((bar,i)=>{
     let lead=0,notes=0,high=0,pitched=0;
-    const rhythm=Array(8).fill(0),density=[0,0,0,0],kit=new Set(),contour=[];
+    const rhythm=Array(8).fill(0),density=[0,0,0,0],kit=new Set();
     const activity=tracks.map(({track,lead:isLead,drums})=>{
       let count=0;
       for (const staff of track.staves) for (const voice of staff.bars[i]?.voices??[]) {
@@ -23,7 +26,7 @@ function describe(score,harmony,melody) {
           }
           if (!attacks) continue;
           if (top>=0) {high+=top;pitched++;}
-          if (isLead && top>=0 && attacks===1) {lead++;contour.push(top);}
+          if (isLead && top>=0 && attacks===1) lead++;
           count++;
           notes+=attacks;
           const slot=Math.max(0,Math.min(7,Math.floor(8*beat.displayStart/harmony.timeline[i].duration)));
@@ -35,97 +38,71 @@ function describe(score,harmony,melody) {
     });
     const chord=harmony.timeline[i].spans[0]?.name.match(/^([A-G])([#b]?)/);
     const root=chord?({C:0,D:2,E:4,F:5,G:7,A:9,B:11}[chord[1]]+(chord[2]==='#'?1:chord[2]?-1:0)+12)%12:null;
-    return {activity,kit,lead,rhythm,density,notes,root,contour,register:high/Math.max(1,pitched),
+    return {...cues[i],activity,kit,lead,rhythm,density,notes,root,register:high/Math.max(1,pitched),
       meter:bar.timeSignatureNumerator+'/'+bar.timeSignatureDenominator};
   });
 }
 
-function ratio(a,b) {return Math.abs(a-b)/Math.max(1,a,b);}
-function distance(a,b) {
-  let changed=0,active=0;
-  for (let i=0;i<a.activity.length;i++) {
-    if (a.activity[i] || b.activity[i]) {
-      active++;
-      changed+=ratio(a.activity[i],b.activity[i]);
-    }
-  }
-  const rhythm=mean(a.rhythm.map((x,i)=>ratio(x,b.rhythm[i])));
-  const common=[...a.kit].filter(k=>b.kit.has(k)).length;
-  const drums=1-common/Math.max(1,a.kit.size+b.kit.size-common);
-  return .44*changed/Math.max(1,active)+.22*ratio(a.notes,b.notes)+.18*rhythm+
-    (a.kit.size || b.kit.size ? .14*drums : 0)+
-    (a.register && b.register ? .08*clamp(Math.abs(a.register-b.register)/9):0);
+const aliases=new Map([['intro','前奏'],['verse','主歌'],['prechorus','预副歌'],['chorus','副歌'],
+    ['bridge','桥段'],['interlude','间奏'],['solo','独奏'],['outro','尾奏'],['refrain','副歌'],
+    ['サビ','副歌'],['aメロ','主歌'],['bメロ','预副歌']]);
+function knownKind(name){
+  const tag=name.trim().toLowerCase().replace(/[\s-]+/g,'').replace(/\d+$/,'');
+  return kinds.includes(tag)?tag:aliases.get(tag);
 }
 
-// Compare both sides of each bar line with the normal variation *within*
-// each side. This reduces spurious sections from fills and passing chords.
-function boundaries(bars) {
-  const candidates=[];
-  for (let i=3;i<=bars.length-3;i++) {
-    const before=bars.slice(i-3,i),after=bars.slice(i,i+3);
-    const contrast=mean(before.flatMap(a=>after.map(b=>distance(a,b))));
-    const scatter=mean([before,after].flatMap(group=>[distance(group[0],group[1]),
-      distance(group[0],group[2]),distance(group[1],group[2])]));
-    const meter=before[2].meter!==after[0].meter && after[0].meter===after[1].meter;
-    const score=contrast-.75*scatter+(meter ? .26 : 0)+(i%4===0 ? .025 : 0);
-    if (score>.20) candidates.push({start:i,score});
+// Viterbi over section names. A brief build into a chorus is more likely
+// to be a pre-chorus than another verse. Anchors keep their exact spelling.
+function nameParts(parts,probs){
+  // Reuse a previously marked transition when its neighbours and length
+  // agree (e.g. a second verse missing the build into its chorus).
+  const patterns=[];
+  const tags=parts.map(p=>p.name&&knownKind(p.name));
+  for(let i=1;i<parts.length-1;i++){
+    if(tags[i-1]&&tags[i]&&tags[i+1])patterns.push({from:tags[i-1],to:tags[i+1],kind:tags[i],
+      length:parts[i+1].start-parts[i].start});
   }
-  // Non-maximum suppression with a three-measure radius.
-  const selected=new Set([0]);
-  for (const {start} of candidates.sort((a,b)=>b.score-a.score)) {
-    if (![0,1,2,3].some(d=>selected.has(start-d) || selected.has(start+d))) selected.add(start);
-  }
-  return [...selected].sort((a,b)=>a-b);
-}
-
-// Compare the first phrase by relative chord roots and lead intervals so a
-// transposed repeat can retain the same section family.
-function related(a,b) {
-  const n=Math.min(a.length,b.length,8);
-  if (n<4) return false;
-  const left=a.slice(0,n),right=b.slice(0,n);
-  const diff=mean(left.map((bar,j)=>distance(bar,right[j])));
-  if (diff>.16) return false;
-  const roots=left.flatMap((bar,j)=>bar.root===null || right[j].root===null ? [] :
-    [(bar.root-right[j].root+12)%12]);
-  const match=roots.filter(x=>x===roots[0]).length/n;
-  const motion=group=>group.flatMap(bar=>bar.contour.slice(1).map((pitch,j)=>pitch-bar.contour[j]));
-  const x=motion(left),y=motion(right);
-  const melodic=x.length>=6 && x.filter((v,i)=>v===y[i]).length/Math.max(x.length,y.length)>.7;
-  return (match>=.75 && new Set(left.map(bar=>bar.root)).size>1) || melodic;
-}
-
-function nameSections(parts) {
-  const groups=[];
-  for (const part of parts) {
-    const group=groups.find(g=>related(g[0].bars,part.bars));
-    if (group) group.push(part);
-    else groups.push([part]);
-  }
-  const energy=group=>mean(group.map(p=>p.energy));
-  const repeated=groups.filter(g=>g.length>1).sort((a,b)=>energy(b)-energy(a));
-  const middle=mean(parts.slice(1,-1).map(p=>p.energy));
-  let next=0;
-  for (const group of groups) {
-    const first=group[0];
-    let kind='';
-    if (group.length>1 && repeated.length>=2 && energy(repeated[0])>energy(repeated[1])*1.18) {
-      if (group===repeated[0]) kind='副歌';
-      if (group===repeated[1]) kind='主歌';
-    } else if (group.length>1 && first!==parts[0] && energy(group)>mean(parts.map(p=>p.energy))*1.22) {
-      kind='副歌';
-    }
-    if (group.length===1) {
-      if (first===parts[0] && first.energy<middle*.8) kind='前奏';
-      else if (first===parts.at(-1) && first.energy<middle*.8) kind='尾奏';
-      else if (first.lead>=7 && first.lead>mean(parts.map(p=>p.lead))*1.65) kind='独奏';
-      else if (first!==parts[0] && first!==parts.at(-1) && !first.lead && parts.some(p=>p.lead>=3)) kind='间奏';
-    }
-    if (!kind) kind=next<26?String.fromCharCode(65+next++):'段落 '+(++next);
-    group.forEach((part,i)=>{
-      part.kind=kind;
-      part.name=kind+(group.length>1?' '+(i+1):'');
+  const back=[];
+  let prev;
+  for(const [i,part] of parts.entries()){
+    const length=(parts[i+1]?.start??probs.length)-part.start;
+    const bin=length<=5?0:length<=10?1:length<=17?2:3;
+    const transition=part.inferred&&patterns.find(p=>p.from===tags[i-1]&&p.to===tags[i+1]&&
+      Math.abs(p.length-length)<=2);
+    const anchor=tags[i]||transition?.kind;
+    const pointers=[];
+    const scores=kinds.map((kind,k)=>{
+      const evidence=Math.log(probs[part.start].scores[k]+1e-8)+.6*priors.duration[k][bin];
+      const local=anchor?(kind===anchor?0:-Infinity):evidence;
+      if(!prev)return local;
+      const costs=prev.map((v,j)=>v+.52*priors.transition[j][k]);
+      const best=Math.max(...costs);
+      pointers.push(costs.indexOf(best));
+      return local+best;
     });
+    back.push(pointers);
+    prev=scores;
+  }
+  let choice=prev.indexOf(Math.max(...prev));
+  for(let i=parts.length-1;i>=0;i--){
+    if(!parts[i].name){
+      const p=parts[i],support=probs[p.start].scores[choice];
+      const uncertain=p.weak||support<.11||choice===0&&i>0||choice===7&&p.start<probs.length*.5;
+      p.kind=uncertain&&!p.inferred?'段落':kinds[choice];
+      if(p.weak)delete p.weak;
+    }
+    choice=back[i][choice];
+  }
+}
+
+function numberParts(parts){
+  const totals=new Map(),seen=new Map();
+  const key=p=>p.name?knownKind(p.name)??p.kind:p.kind;
+  for(const p of parts)totals.set(key(p),(totals.get(key(p))??0)+1);
+  for(const p of parts){
+    const kind=key(p),count=(seen.get(kind)??0)+1;
+    seen.set(kind,count);
+    if(!p.name)p.name=kind+(totals.get(kind)>1||kind==='段落'?' '+count:'');
   }
 }
 
@@ -134,15 +111,15 @@ function nameSections(parts) {
 function melodicSections(bars,melody) {
   if (!melody || bars[0]?.activity.length<2) return null;
   const energy=g=>mean(g.copies.map(c=>mean(bars.slice(c.start,c.start+g.length).map(b=>b.notes))));
-  const candidates=melody.groups.filter(g=>g.length>=8 &&
-    (g.copies.length>=3 || (g.length>=12 && melody.groups.length>=2)));
+  const candidates=melody.groups.filter(g=>g.length>=8 && g.copies.length>=3 &&
+    g.length*g.copies.length>=bars.length*.35);
   const hook=candidates.sort((a,b)=>energy(b)*b.copies.length-energy(a)*a.copies.length)[0];
   if (!hook || hook.copies[0].start<4 || energy(hook)<mean(bars.map(b=>b.notes))*.95) return null;
   const n=bars.length;
   const blocks=melody.groups.flatMap(g=>g.copies.map(c=>({start:c.start,end:c.start+g.length,group:g})))
     .sort((a,b)=>a.start-b.start);
   const parts=[];
-  const add=(start,kind)=>parts.push({start,kind,name:kind});
+  const add=(start,kind)=>parts.push({start,kind});
   const voice=melody.bars;
   function gap(start,end) {
     if (end-start<4) return;
@@ -180,7 +157,7 @@ function melodicSections(bars,melody) {
         const breaks=group.copies.filter(c=>{
           const j=c.start+split-start;
           const pause=48-(voice[j-1].at(-1)?.slot??0)+(voice[j][0]?.slot??48);
-          const contrast=mean([0,1,2].map(k=>distance(bars[j-3+k],bars[j+k])));
+          const contrast=mean([0,1,2].map(k=>textureDistance(bars[j-3+k],bars[j+k])));
           return pause>=12 && contrast>.16;
         });
         if (breaks.length*2>=group.copies.length) add(split,'预副歌');
@@ -190,42 +167,84 @@ function melodicSections(bars,melody) {
   }
   gap(cursor,n);
   if (parts[0]?.start!==0) return null;
-  const totals=new Map(),seen=new Map();
-  for (const p of parts) totals.set(p.kind,(totals.get(p.kind)??0)+1);
-  for (const p of parts) {
-    const number=(seen.get(p.kind)??0)+1;
-    seen.set(p.kind,number);
-    if (totals.get(p.kind)>1) p.name+=' '+number;
+  return parts;
+}
+
+function select(bars,probs,written){
+  const n=bars.length,partial=written.length>0;
+  const taken=new Uint8Array(n);
+  const parts=written.map(s=>({...s}));
+  if(!parts.length||parts[0].start>0)parts.unshift(partial?{start:0,kind:'开头',name:'开头'}:{start:0});
+  // Exclude nearby alternatives without an O(n²) scan on long scores.
+  const radius=partial?4:3;
+  const occupy=i=>taken.fill(1,Math.max(0,i-radius+1),i+radius);
+  for(const part of parts)occupy(part.start);
+  // Respect written choices: fill only confident omissions. Regular four-bar
+  // phrases on both sides provide corroboration, not an automatic cut.
+  const candidates=[];
+  let next=1;
+  for(let i=radius;i<=n-(partial?4:2);i++){
+    if(taken[i])continue;
+    while(parts[next]?.start<=i)next++;
+    const left=i-parts[next-1].start,right=(parts[next]?.start??n)-i;
+    let threshold=.31;
+    if(partial){
+      if(left+right<12)continue;
+      threshold=written.length<=2 ? .65 : left%4===0&&right%4===0 ? .76 : .84;
+    }else if(n-i>=4&&n-i<=8&&probs[i].scores.at(-1)>.9&&bars[i].notes<bars[i-1].notes*.6){
+      threshold=.12;
+    }
+    if(probs[i].p>=threshold)candidates.push(i);
+  }
+  for(const i of candidates.sort((a,b)=>probs[b].p-probs[a].p)){
+    if(taken[i])continue;
+    parts.push(partial?{start:i,inferred:true}:{start:i});
+    occupy(i);
+  }
+  // A solo part may be silent for whole phrases and lacks the other
+  // instruments' downbeats. Recover local peaks only inside long gaps.
+  parts.sort((a,b)=>a.start-b.start);
+  if(!partial&&bars[0].activity.length===1){
+    const extra=[];
+    for(const [j,part] of parts.entries()){
+      const end=parts[j+1]?.start??n;
+      if(end-part.start<32)continue;
+      for(let i=part.start+5;i<=end-5;i++){
+        const p=probs[i].p;
+        if(p>=.14&&!probs.slice(i-4,i+5).some((b,k)=>b.p>p||k<4&&b.p===p))extra.push({start:i,weak:true});
+      }
+    }
+    if(extra.length)return parts.concat(extra).sort((a,b)=>a.start-b.start);
   }
   return parts;
 }
 
+export function segment(bars,melody,written=[]){
+  const n=bars.length;
+  const original=()=>{
+    if(!written.length)return {sections:[{start:0,kind:'全曲',name:'全曲'}],source:'未分段'};
+    const sections=written.slice();
+    if(sections[0].start>0)sections.unshift({start:0,kind:'开头',name:'开头'});
+    return {sections,source:'谱面'};
+  };
+  // Keep arbitrary rehearsal letters and personal notes intact. Only extend
+  // recognizable song-form markings, never a custom or reviewed timeline.
+  if(n<12||!bars.some(b=>b.notes))return original();
+  if(written.length&&!written.some(s=>knownKind(s.name)))return original();
+  const hooks=!written.length&&melodicSections(bars,melody);
+  const probs=hooks?null:predict(bars,melody);
+  const parts=hooks||select(bars,probs,written);
+  if(parts.length<2||written.length&&!parts.some(p=>p.inferred))return original();
+  if(!hooks)nameParts(parts,probs);
+  numberParts(parts);
+  return {sections:parts,source:written.length?'谱面 + 推测':'推测'};
+}
+
 export function analyseSections(score,harmony,melody=melodyAnalysis(score,harmony)) {
-  const length=score.masterBars.length;
   const written=score.masterBars.flatMap((bar,start)=>{
     const name=bar.section?.text?.trim() || bar.section?.marker?.trim();
     return name?[{start,name,kind:name.replace(/\s*\d+$/,'')}]:[];
   });
   const bars=describe(score,harmony,melody);
-  let sections=written,source='谱面';
-  if (written.length) {
-    if (sections[0].start>0) sections.unshift({start:0,name:'开头',kind:'开头'});
-  } else {
-    const form=melodicSections(bars,melody);
-    if (form) return {sections:form,source:'推测',density:bars.map(bar=>bar.density)};
-    const starts=length>=12 ? boundaries(bars) : [0];
-    const parts=starts.map((start,i)=>{
-      const slice=bars.slice(start,starts[i+1]??length);
-      return {start,bars:slice,energy:mean(slice.map(b=>b.notes)),lead:mean(slice.map(b=>b.lead))};
-    });
-    if (parts.length>1) {
-      nameSections(parts);
-      sections=parts.map(({start,name,kind})=>({start,name,kind}));
-      source='推测';
-    } else {
-      sections=[{start:0,name:'全曲',kind:'全曲'}];
-      source='未分段';
-    }
-  }
-  return {sections,source,density:bars.map(bar=>bar.density)};
+  return {...segment(bars,melody,written),density:bars.map(bar=>bar.density)};
 }

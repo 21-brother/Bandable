@@ -170,6 +170,9 @@ dialog p,.jam-panel p,#about p,#room-box p,#room-network,#tab-form p,#section-ed
 dialog [role=alert]:not(:empty),#room-box #room-error,#room-box #live-error{color:#b33247}
 #about{width:min(550px,94vw)}
 #about a{color:var(--deep)}
+#about details{clear:both;margin-top:18px;border-top:1px solid var(--line);padding-top:12px}
+#about summary{cursor:pointer;color:var(--deep);font-size:.85rem;font-weight:600}
+#about details p{margin-top:8px;overflow-wrap:anywhere}
 #tab-form h3{margin:18px 0 14px;font-size:.97rem;gap:9px}
 #tab-form h3 svg,.jam-tag svg{color:var(--brand)}
 #tab-form label{font-size:.89rem;margin-bottom:10px}

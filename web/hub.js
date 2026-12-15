@@ -8,6 +8,17 @@ import {apiFetch} from './api.js';
 import {registrationForm} from './registration.js';
 const el=id=>document.getElementById(id);
 const node=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text});
+// Older servers use catalog status labels for unavailable songs and errors.
+const publicMessages=new Map([
+  ['曲谱已下架','曲谱暂不可用'],['曲谱未上架','曲谱暂不可用'],
+  ['原谱已下架或不匹配','原谱暂不可用或与当前曲谱不匹配'],
+  ['歌单不存在或已下架','歌单暂不可用'],['歌单已下架','歌单暂不可用'],
+  ['公开歌单只能包含已上架的曲谱。请先投稿，审核通过后再公开。','公开歌单只能包含在线谱库中的曲谱，请先投稿或移除相关曲谱。'],
+  ['歌单已被下架，请联系管理员','歌单已停止公开，请联系管理员'],
+  ['该精校已被管理员下架，暂不能再次发布','此精校暂不能再次发布'],
+  ['招募已下架，请联系管理员','招募已停止，请联系管理员'],
+  ['接口不存在','此功能暂不可用'],['操作不存在','此功能暂不可用']
+]);
 export async function hubRequest(action,data={},meta,timeout,options) {
   const headers={'X-Riffroom':'1'};
   if(meta) headers['X-Score']=encodeURIComponent(JSON.stringify(meta));
@@ -15,7 +26,7 @@ export async function hubRequest(action,data={},meta,timeout,options) {
     signal:AbortSignal.timeout(timeout??(action==='catalog-import'?120000:20000)),keepalive:action==='config'},options);
   if(!res.ok){
     const body=await res.json().catch(()=>null);
-    const error=new Error(body?.error||'请求未完成（HTTP '+res.status+'）');
+    const error=new Error(publicMessages.get(body?.error)||body?.error||'操作未完成，请稍后重试');
     error.status=res.status;
     // A proxy timeout or a missing response does not establish whether the write committed.
     error.rejected=!!body?.error&&[400,401,403,404,409,413,422,429,503].includes(res.status);
@@ -88,7 +99,7 @@ export function createCommunity(app) {
   });
   const guest=()=>({lists:[],bands:[],publications:[]});
   let state=guest(),sheet,saveTimer,refreshId=0;
-  const base=s=>s.catalog||s.unavailable?s:{...s,asset:s.id,filename:s.title+'.'+s.ext,source:'社区曲谱'};
+  const base=s=>s.unavailable?{...s,title:'曲谱暂不可用'}:s.catalog?s:{...s,asset:s.id,filename:s.title+'.'+s.ext,source:'社区曲谱'};
   const bandSong=(b,s)=>({...base(s),band:b.id,songId:s.id,id:'band:'+b.id+':'+s.id,team:b.name});
   const loadingBands=new WeakMap();
   async function loadBand(b){
@@ -160,7 +171,7 @@ export function createCommunity(app) {
     const details={name:el('account-name').value,password:el('account-password').value};
     try{
       if(registering){
-        if(!state.handles)throw Error('请先将后端升级至 0.18.0 后再注册');
+        if(!state.handles)throw Error('注册暂不可用，请稍后再试');
         Object.assign(details,signup.answers(),{nickname:el('signup-nickname').value.trim()});
       }
       await hubRequest(registering?'register':'login',details);
@@ -223,7 +234,7 @@ export function createCommunity(app) {
       const song={...base(s),id:s.catalogId||s.id};
       const entry=button(song.title,()=>{el('public-box').close();return app.show(song);});
       entry.disabled=!!s.unavailable;
-      entry.append(difficultyBadge(song));
+      if(!s.unavailable)entry.append(difficultyBadge(song));
       const line=node('div','');line.className='public-song-row';
       line.append(entry);
       if(!s.unavailable)line.append(button('收藏',()=>app.collections.edit(song)));
@@ -296,18 +307,18 @@ export function createCommunity(app) {
     if(!login()) return;
     const g=app.collections.shelf();
     if(!g?.ids.length) throw Error('请先添加曲谱');
-    if(!confirm('公开《'+g.name+'》的当前版本？仅分享已上架的曲谱和排列顺序，不包含个人精校。'))return;
+    if(!confirm('公开《'+g.name+'》？仅分享曲谱和曲序，不包含个人精校。'))return;
     const songs=[],account=state.me.id;
     await app.loadChoices();
     const lookup=new Map(app.catalog().map(s=>[s.id,s]));
     for(const id of g.ids){
       if(state.me?.id!==account)throw Error('登录已变化，请重新发布');
       const song=lookup.get(id);
-      if(!song||song.unavailable)throw Error('歌单中有曲谱已下架或不可用，请移除后重试');
+      if(!song||song.unavailable)throw Error('歌单中有暂不可用的曲谱，请移除后重试');
       if(song.catalog){songs.push(song.catalogId||song.id);continue;}
       const sha=song.sha||await app.fileKey((await app.getFile(song)).blob);
       const entry=(await hubRequest('catalog',{sha,limit:1})).items[0];
-      if(!entry)throw Error('《'+song.title+'》还未上架，请在「个人主页 → 我的投稿」提交新谱，或从歌单移除。');
+      if(!entry)throw Error('《'+song.title+'》未收录在在线谱库中，请先投稿或从歌单移除。');
       songs.push(entry.id);
     }
     await hubRequest('publish',{account,local:g.id,name:g.name,songs:[...new Set(songs)]});

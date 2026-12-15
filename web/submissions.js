@@ -1,6 +1,6 @@
 const el=id=>document.getElementById(id);
 const node=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text});
-const status={approved:'已上架',withdrawn:'已撤回',pending:'等待审核',rejected:'已驳回'};
+const status={approved:'已公开',withdrawn:'已撤回',pending:'等待审核',rejected:'已驳回'};
 export function submissions({getFile,request,login,button,open,run,home}){
   const box=el('submission-box'),form=el('submit-form'),rows=el('submission-history');
   let owner,version=0,original;
@@ -42,7 +42,7 @@ export function submissions({getFile,request,login,button,open,run,home}){
     rows.replaceChildren();
     for(const entry of result.items){
       const row=node('article','');
-      const label=entry.state==='approved'&&!entry.active?'已下架':status[entry.state];
+      const label=entry.state==='approved'&&!entry.active?'已停止公开':status[entry.state];
       row.append(node('strong',entry.title+' · '+label),node('small',entry.author+' · '+new Date(entry.updated).toLocaleString('zh-CN')));
       if(entry.reason)row.append(node('p',entry.reason));
       if(entry.state==='pending')row.append(button('撤回投稿',async()=>{

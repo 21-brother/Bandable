@@ -26,13 +26,13 @@ export function editionDialog({request,report,owner,refresh,message}){
     const own=result.items.find(x=>x.mine);
     status.textContent='';
     if(current.write){
-      if(result.held){status.textContent='管理员已下架，暂不能重新发布。原因 · '+result.held;return;}
+      if(result.held){status.textContent='此精校已停止公开，暂不能重新发布。原因 · '+result.held;return;}
       current.post=own;
       el('note').value=own?.note??'';
       el('withdraw').hidden=!own;
       el('confirm').textContent=own?'更新发布':'确认发布';
       el('privacy').textContent=(current.publish?'同时保存到个人云，同一原谱的个人精校将被替换。':'使用已保存的个人精校。')+
-        '公开昵称、备注和标注，原谱与私人标签不会公开。'+(own?'更新标注会清空旧评价，重复更新不发放拨片。':'发布即公开，获得 30 拨片。撤回或下架扣回 30。');
+        '公开昵称、备注和标注，原谱与私人标签不会公开。'+(own?'更新标注会清空旧评价，重复更新不发放拨片。':'发布后获得 30 拨片，停止公开时扣回。');
       el('write').hidden=false;
       return;
     }

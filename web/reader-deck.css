@@ -1,0 +1,187 @@
+/* The transport stays above score controls, even when the mixer changes width. */
+#controls .deck{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+#controls .transport{order:0;flex-wrap:nowrap;gap:7px}
+#controls .transport>*{flex-shrink:0}
+#controls .timeline{display:grid;grid-template-columns:auto 1fr auto;align-items:center;
+  flex:1;min-width:55px;gap:10px;margin-inline:7px}
+.timeline>div{display:contents}
+#elapsed,#duration{font-size:.78rem;font-variant-numeric:tabular-nums}
+#duration{grid-column:3;color:var(--muted)}
+#seek{grid-column:2;grid-row:1;min-width:0;height:26px}
+#reader .deck .play-tools{margin:0}
+#controls .play-tools .tempo{color:var(--muted);width:auto;padding:0 8px;gap:5px;font-size:.82rem}
+#controls .tempo svg{display:block}
+#controls :is(#focus,#stop,#visual-toggle,#reader-settings){color:#485672}
+#controls #punch{min-width:36px}
+#controls .transport #focus{order:1}
+#practice-tools .compact-practice{display:none}
+#controls .reading-bar,.score-view,.score-extras,.chord-row,.rail-nav{display:flex;align-items:center;min-width:0}
+#controls .reading-bar{flex-wrap:nowrap;justify-content:space-between;gap:8px}
+.score-view{gap:6px;flex:1}
+#reader .score-view #track{width:clamp(110px,19cqw,228px);max-width:none;flex:0 1 auto;
+  min-width:66px;font-weight:600;color:var(--ink)}
+#controls #notation{order:0;width:auto;flex:none}
+#controls #notation button{padding-inline:10px;min-height:29px;color:#475372}
+#controls #notation button[aria-pressed=true]{color:var(--deep)}
+#reader #score-layout{font-size:.81rem;padding-inline:7px;min-height:35px;flex:none}
+#reader .deck .score-tools{gap:4px;flex:none;margin:0}
+#controls .score-tools :is(#pick-loop,#mark-add,#annotation-tools){
+  background:transparent;color:#445271;width:auto;min-height:34px;gap:5px;padding:0 8px;font-size:.82rem}
+#controls .score-tools :is(#mark-add,#pick-loop,#annotation-tools):hover{background:var(--soft)}
+#controls .score-tools #pick-loop[aria-pressed=true]{background:var(--brand);color:white}
+#controls .score-tools #annotation-tools:is(.active,[aria-expanded=true]){background:var(--wash);color:var(--deep)}
+#controls #annotation-tools svg:first-child{display:block}
+#controls .score-tools #visual-toggle{margin-left:5px}
+#controls .score-tools #annotation-tools{margin-right:3px}
+#controls .score-extras:has(#page-turn[hidden] + #mark-strip[hidden]){display:none}
+.score-extras{gap:8px;font-size:.8rem}
+.score-extras #mark-strip{flex:1;min-width:0}
+#page-turn[hidden]+#mark-strip{border:0;padding:0}
+.focused #controls .reading-bar{width:auto;flex:none}
+.focused #controls .deck{grid-template-columns:minmax(0,1fr) auto}
+.focused #controls .score-extras{grid-column:1/-1}
+.focused #controls .reading-bar .score-tools{display:flex;width:auto}
+.focused #controls .score-view{flex:none}
+.focused #controls .score-tools :is(#visual-toggle,#reader-settings,#annotation-tools){display:none}
+.focused #controls .reading-bar{flex-wrap:nowrap}
+
+/* Keep configuration distinct from the live chord strip. */
+#controls :is(#annotation-options,#practice-options){background:#f6f8fd;border:1px solid #e7ebf6;
+  border-radius:10px;padding:6px 9px;gap:6px 14px;order:0;font-size:.81rem;color:#384563}
+#controls #chord-format{margin-left:auto;background:#e9edf7}
+#controls #chord-format button{min-height:27px;font-size:.79rem}
+#controls .annotation-toggles{gap:7px 16px}
+#controls #annotation-options label{gap:6px}
+#controls #annotation-options input{appearance:none;margin:0;flex:none;width:26px;height:16px;
+  background:#c6cfdf;border-radius:10px;cursor:pointer;padding:2px}
+#controls #annotation-options input::before{content:"";display:block;background:white;
+  height:12px;width:12px;border-radius:50%;box-shadow:0 1px 2px #14204840}
+#controls #annotation-options input:checked{background:var(--brand)}
+#controls #annotation-options input:checked::before{transform:translateX(10px)}
+#annotation-help{color:var(--muted);min-height:28px;width:28px;padding:0}
+#annotation-help[aria-expanded=true]{color:var(--deep);background:#e2e8ff}
+#controls #annotation-hint{display:block;flex-basis:100%;padding:2px 3px}
+#controls #harmony-info,#controls #structure{border-color:var(--line);padding-top:7px}
+#controls #harmony-info{gap:6px 12px;color:var(--muted)}
+#controls #now-key{gap:8px}
+#bar-number{min-width:0}
+#analysis-toggle{color:var(--deep);background:var(--soft)}
+.chord-row{flex:1 1 335px}
+.chord-row:has(#chord-legend[hidden]){display:none}
+#key-route:not([hidden])+.chord-row{flex-basis:100%}
+#controls #chord-legend{gap:6px;flex:1;min-height:31px}
+#controls .chord-run{min-width:0;gap:6px}
+.chord-run button[aria-current=true]{box-shadow:0 0 0 2px currentColor}
+#controls :is(.chord-run,#chord-legend,#section-strip){scrollbar-width:none}
+#controls :is(.chord-run,#chord-legend,#section-strip)::-webkit-scrollbar{display:none}
+.rail-nav{gap:3px;flex:none;padding-left:6px}
+#controls .rail-nav button{width:26px;min-height:27px;padding:0;border-radius:7px;
+  border:1px solid var(--line);color:#485879;background:white}
+#controls .rail-nav button:hover:enabled{background:var(--wash);color:var(--deep)}
+#controls .rail-nav button:disabled{opacity:.4}
+#controls .rail-nav svg{width:15px;height:15px}
+#controls .structure-head{gap:7px}
+#controls #section-strip{padding:6px 0 1px;gap:6px}
+#controls #section-strip .segment{height:56px;min-width:max-content;padding:5px 10px 0;line-height:1.33;border-radius:8px}
+#controls #section-strip .segment b{font-size:.81rem}
+#controls #section-strip .segment small{font-size:.7rem}
+#controls #section-strip .segment[aria-current=true]{background:var(--brand);color:white}
+#controls #section-strip .segment[aria-current=true]::before{background:#14269240}
+#controls #section-strip .segment[aria-current=true]::after{height:14px}
+#controls .section-density{opacity:.49;bottom:4px;transform:scaleY(.68)}
+#controls #repeat-section[aria-pressed=true]{background:var(--brand);color:white}
+#selection-summary{overflow:hidden;text-overflow:ellipsis;min-width:0}
+#section-position{max-width:26cqw}
+#controls .structure-head button{flex:none}
+#controls #review-open:not(.locked){color:var(--deep)}
+
+@container(max-width:930px){
+  #controls #notation button{padding-inline:7px}
+  #controls .deck #fold span{display:inline}
+  #controls #punch[aria-pressed=false] span{display:none}
+  #controls .deck #fold{padding-inline:7px}
+  #controls .score-tools :is(#pick-loop,#mark-add,#annotation-tools){padding-inline:6px}
+  #controls .reading-bar #mark-add{margin-left:0}
+}
+@container(max-width:820px){
+  #controls .deck #fold span,#controls .play-tools .tempo span{display:none}
+  #controls .score-tools #mark-add span{display:none}
+  #controls .annotation-toggles{gap:6px 10px}
+  #controls #annotation-options{column-gap:7px}
+  #controls #selection-summary{display:none}
+  #whole-song{margin-left:auto}
+  #controls #chord-format button{padding-inline:7px}
+  #controls .reading-bar :is(#visual-toggle,#annotation-tools){margin:0}
+}
+@container(max-width:695px){
+  #controls .reading-bar{flex-wrap:wrap;gap:5px}
+  #controls .score-view{flex-basis:100%}
+  #reader .score-view #track{width:0;flex:1}
+  #controls .reading-bar .score-tools{width:100%;justify-content:flex-end}
+  #controls .score-tools #mark-add span{display:inline}
+  #controls .score-tools #mark-add{margin-right:auto}
+  #controls .score-tools #annotation-tools{font-size:.81rem}
+  #controls #annotation-options .annotation-toggles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:0 10px}
+  #controls #chord-format{margin-left:0;width:auto;flex:1}
+  #controls #chord-format button{flex:1}
+  #controls #annotation-help{margin-left:auto}
+  #controls .transport{gap:4px}
+  #controls .timeline{display:block;margin:0 3px;min-width:35px}
+  #controls .timeline>div{display:flex}
+  #controls #duration,#controls #elapsed{font-size:.71rem}
+  #controls #seek{height:16px}
+  #controls #harmony-info .chord-row{flex-basis:100%}
+  #controls #section-position{display:none}
+  #controls #section-strip .segment{height:52px;padding:4px 8px 0}
+  #controls .structure-head{gap:4px}
+  #controls #annotation-tools svg:last-child{display:block}
+  #controls #notation button{padding-inline:6px;font-size:.77rem}
+  #controls .rail-nav{padding-left:2px}
+  #controls #review-open span{display:none}
+  #controls #review-open svg{display:block}
+  #controls .structure-head #review-open{width:28px;min-height:28px;padding:0}
+}
+@container(max-width:490px){
+  #controls .play-tools .tempo{width:28px;padding:0}
+  #controls .transport{gap:2px}
+  #controls #punch{min-width:27px;padding-inline:5px}
+  #controls #punch[aria-pressed=true]{font-size:.72rem}
+  #controls #focus{width:27px}
+  #reader .deck #practice-tools{padding-inline:5px;font-size:.73rem;max-width:74px}
+  #practice-tools span{overflow:hidden;text-overflow:ellipsis}
+  #controls #notation button{padding-inline:5px}
+  #controls #speed{width:52px;padding-inline:2px}
+  #controls .score-view{gap:4px}
+  #controls #score-layout{font-size:.75rem;padding-inline:2px}
+  #controls .structure-head button{padding-inline:5px;font-size:.76rem}
+  #controls .structure-head{flex-wrap:wrap}
+  #controls .annotation-toggles label{font-size:.78rem}
+}
+@container(max-width:375px){
+  #controls #duration{display:none}
+  #controls #notation button{font-size:.72rem;padding-inline:3px}
+  #reader .score-view #track{min-width:44px}
+  #controls .score-view #score-layout{width:68px}
+  #controls .score-tools{gap:2px}
+  #controls .score-tools :is(#pick-loop,#mark-add,#annotation-tools){padding-inline:4px}
+}
+@container(max-width:365px){
+  #controls #practice-tools span,#controls #practice-tools svg:last-child{display:none}
+  #controls #practice-tools .compact-practice{display:block}
+  #controls #practice-tools{width:28px}
+}
+@container(max-width:490px){
+  #controls:has(#punch[aria-pressed=true]) #practice-tools span{display:none}
+  #controls:has(#punch[aria-pressed=true]) #practice-tools .compact-practice{display:block}
+}
+@container(min-width:696px) and (max-width:760px){
+  #controls #annotation-options .annotation-toggles{display:flex;width:auto}
+  #controls #chord-format{width:auto}
+}
+@container(max-width:860px){
+  .focused #controls .deck{grid-template-columns:minmax(0,1fr)}
+}
+@media(forced-colors:active){
+  #controls #annotation-options input{appearance:auto;width:16px}
+  #controls #annotation-options input::before{display:none}
+}
