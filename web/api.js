@@ -1,3 +1,4 @@
+import {signalAfter} from './network.js';
 // One discovery request per page. The API itself is never proxied by the Worker.
 let discovery;
 const banner=document.getElementById('connection-notice');
@@ -24,7 +25,7 @@ function offline(message){
 async function discover(){
   const pending=window.bandableConfig;
   delete window.bandableConfig;
-  const r=(await pending)??await fetch(configPath,{cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(12000)});
+  const r=(await pending)??await fetch(configPath,{cache:'no-store',redirect:'error',credentials:'omit',signal:signalAfter(12000)});
   if(!r.ok)throw Error('读取连接配置失败');
   if(r.headers.get('X-Riffroom-Preview')==='fnos'&&location.hostname==='127.0.0.1')previewVersion();
   const cfg=await r.json();
@@ -48,8 +49,8 @@ export async function apiFetch(path,options,{quiet=false}={}){
     return r;
   }catch(e){
     if(!quiet&&!options?.signal?.aborted)offline(lanEntry?'内网连接失败，请检查局域网连接和浏览器本地网络权限':'公网连接失败，请检查网络');
-    if(options?.signal?.reason?.name==='TimeoutError')throw Error('请求超时',{cause:e});
-    throw Error('无法连接乐队有谱服务，请检查网络或重试',{cause:e});
+    if(options?.signal?.reason?.name==='TimeoutError')throw Object.assign(Error('请求超时',{cause:e}),{catalogCode:'TIMEOUT'});
+    throw Object.assign(Error('无法连接乐队有谱服务，请检查网络或重试',{cause:e}),{catalogCode:'NETWORK'});
   }
 }
 export function onReconnect(refresh){
@@ -77,7 +78,7 @@ async function previewVersion(){
   let waiting=false;
   async function check(){
     try{
-      const r=await fetch('/api/preview-health',{cache:'no-store',signal:AbortSignal.timeout(8000)});
+      const r=await fetch('/api/preview-health',{cache:'no-store',signal:signalAfter(8000)});
       const data=await r.json();
       if(data.service!=='riffroom-api'||!data.ready)throw Error();
       p.textContent='本机预览　·　飞牛 '+data.release+'　·　账号、乐队和社区操作会写入真实后端';

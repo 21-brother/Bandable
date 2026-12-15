@@ -1,3 +1,5 @@
+import {parseLink,scoreLink,resolveScore} from '../web/score-links.js';
+import {signalAfter,catalogFailure} from '../web/network.js';
 import {titleParts,titleKey,versionLabel,indexTitle} from '../work-title.mjs';
 import {localScoreFilter} from '../search-text.mjs';
 import {musicBrainz} from '../musicbrainz.mjs';
@@ -52,6 +54,35 @@ try{
   const other=await create('花の塔','其他歌手');
   const publicWorks=opts=>call('anon','catalog',{groupWorks:true,...opts});
   const get=async r=>(await call('A','catalog-admin',{id:r.id})).items[0];
+  {
+    const fetchPublic=(action,opts)=>call('anon',action,opts);
+    for(const row of [a,b,other]){
+      const published=await resolveScore(fetchPublic,row.id);
+      assert.equal(published.id,row.id);
+      const href=new URL(scoreLink({...published,personalReview:{note:'private'}}));
+      assert.equal(href.origin,'https://bandable.example.com');
+      assert.equal(href.search,'');
+      assert.equal(parseLink(href.hash),row.id);
+      assert(!href.href.includes('private'));
+    }
+    assert.equal(await resolveScore(fetchPublic,draft.id),undefined);
+    assert.equal(await resolveScore(fetchPublic,'removed-version'),undefined);
+    assert.equal(await resolveScore(async()=>({items:[a]}),b.id),undefined);
+    for(const row of [draft,{...a,state:'trash'},{...a,band:'team'},{...a,unavailable:true},
+      {id:'local:sample'},{id:'asset:123',cloud:true}])assert.equal(scoreLink(row),undefined);
+    assert.equal(parseLink('#room=ABCDEFGH'),undefined);
+    assert.equal(parseLink('#score=sample-01.gp'), 'sample-01.gp');
+    for(const hash of ['#score=','#score=bad%20id','#score=%e0','#score=../foo','#score=abc&auth=bad','#score=local:x'])assert.equal(parseLink(hash),null);
+    assert.match(catalogFailure({status:403}),/403/);
+    assert.match(catalogFailure(new SyntaxError()),/JSON/);
+    const native=AbortSignal.timeout;
+    try{
+      AbortSignal.timeout=undefined;
+      const signal=signalAfter(2);
+      await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+      assert.equal(signal.reason.name,'TimeoutError');
+    }finally{AbortSignal.timeout=native;}
+  }
   const group=await publicWorks({q:'花の塔'});
   assert.equal(group.total,2);assert.equal(group.items.length,2);
   assert.equal((await publicWorks({limit:1,offset:1})).items.length,1);

@@ -1,3 +1,5 @@
+import {catalogFailure} from './network.js';
+import {publicId,shareScore,watchScores,parseLink} from './score-links.js';
 import {localScoreFilter} from '../search-text.mjs';
 import {loadOriginal,GtpError} from '../gtp.mjs';
 import {toneChoices,originalTone,separateChannels,applyTones,readTones} from './tones.js';
@@ -70,6 +72,8 @@ async function refreshCatalog(){
   try{
     const result=await hubRequest('catalog',{q,offset,chart,groupWorks:true,limit:24,featured:!q&&!offset});
     if(request!==catalogRequest)return;
+    if(!Array.isArray(result?.items)||!Number.isFinite(result.total))
+      throw Object.assign(Error('曲库数据格式异常'),{catalogCode:'DATA'});
     if(!result.items.length&&result.total&&offset){page=0;return refreshCatalog();}
     onlineRows=result.items.map((song,i)=>({...song,index:(i+offset)%7}));
     onlineTotal=result.total;
@@ -77,9 +81,9 @@ async function refreshCatalog(){
     if(!q&&!offset&&onlineView())library.splice(0,library.length,...onlineRows);
     if(grouped)await loadChoices();
     catalogStatus=onlineTotal||q?'':'暂无在线曲谱';
-  }catch{
+  }catch(error){
     if(request!==catalogRequest)return;
-    catalogStatus='在线谱库暂不可用，请稍后重试';
+    catalogStatus=catalogFailure(error);
     onlineRows=[];onlineTotal=0;featured=[];
   }
   render();
@@ -734,6 +738,8 @@ function readerFavoriteId(){
   if(current.cloud&&owner&&current.account===owner&&!current.band)return current.id;
 }
 function syncReaderFavorite(){
+  el('reader-share').hidden=!!returnToCatalog||!publicId(current);
+
   const button=el('reader-favorite'),id=readerFavoriteId();
   button.hidden=!id;
   if(!id)return;
@@ -743,11 +749,15 @@ function syncReaderFavorite(){
   button.setAttribute('aria-label',button.title);
   button.querySelector('span').textContent=liked?'已收藏':'收藏';
 }
+el('reader-share').onclick=()=>{if(!returnToCatalog)shareScore(current);};
 el('reader-favorite').onclick=()=>{
   const id=readerFavoriteId();
   if(id)collections.edit({id,title:[current.title,current.version].filter(Boolean).join(' · ')});
 };
 function closeReader() {
+  if(current&&location.hash.startsWith('#score=')&&parseLink(location.hash)===publicId(current)){
+    try{history.replaceState(history.state,'',location.pathname+location.search);}catch{}
+  }
   setReaderReturn(null);
   cancelPrecount();
   rehearsal.punch.reset();
@@ -2140,3 +2150,11 @@ onReconnect(()=>Promise.all([community.refresh(),refreshCatalog()]));
 const initialCommunity=community.refresh().catch(()=>{el('hot').hidden=true;});
 refreshCatalog();
 syncLibrary().catch(()=>message('浏览器存储不可用，仍可打开和下载曲谱。'));
+
+watchScores({
+  request:hubRequest,ready:initialCommunity,busy:()=>rehearsal.active,version:()=>session,
+  notify:message,open:item=>{
+    highlightedWork=item.work?.id;
+    return show(item,false,null,null,null,item.work?notice=>songs.returnToVersion(item,notice):null);
+  }
+});

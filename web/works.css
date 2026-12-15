@@ -77,3 +77,11 @@
 .work-chips{display:flex;gap:5px;flex-wrap:wrap}
 .work-chips button:hover{background:#ffebe9;color:#982536}
 #import-rows small{display:block;color:var(--muted);font-size:.78rem;white-space:normal;overflow-wrap:anywhere;margin-top:3px}
+
+#score-share{color:var(--ink);width:min(450px,94vw);overflow-wrap:anywhere}
+#score-share [data-title]{display:block;line-height:1.5}
+#score-share input{width:100%;min-width:0;padding:11px 12px;margin:14px 0 0;border:1px solid var(--line);background:var(--wash);border-radius:9px;color:var(--deep);font-size:16px}
+#score-share [role=status]{font-size:.85rem;line-height:1.6;color:var(--muted);margin:10px 0 18px}
+#score-share .work-ops{justify-content:flex-end;gap:10px}
+#score-share .work-ops button{padding:9px 16px}
+@media(max-width:960px){#reader-share span{display:none}#reader-share svg{display:block}}

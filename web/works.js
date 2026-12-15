@@ -1,3 +1,4 @@
+import {shareScore,publicId} from './score-links.js';
 import {difficultyBadge} from './difficulty.js';
 export function node(tag,text,style){
   const n=document.createElement(tag);
@@ -199,7 +200,9 @@ export function songPages({request,show,download,collect,isCollected,featureButt
             box.close();
             show(item,notice=>draw(song,false,offset,back,false,notice,choice));
           },'primary');
-          controls.append(favorite,action('反馈',()=>report(item)),action('下载',e=>download(item,e.currentTarget)),read);
+          controls.append(favorite);
+          if(publicId(item))controls.append(action('分享',()=>shareScore(item)));
+          controls.append(action('反馈',()=>report(item)),action('下载',e=>download(item,e.currentTarget)),read);
         }
         entry.classList.add('score-entry');entry.append(main);
         if(!manage)entry.append(controls);
@@ -226,6 +229,10 @@ export function songPages({request,show,download,collect,isCollected,featureButt
   }
   return {
     open:song=>openVersions(song),
+    returnToVersion(item,notice=''){
+      selected={id:item.id,workId:item.work.id,offset:0,scroll:0};
+      return draw(item,false,0,null,false,notice,selected);
+    },
     syncFavorites,syncPins,
     refreshVersions(){if(box.open&&favorites.size)return reload?.();},
     notify(text){

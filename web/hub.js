@@ -1,3 +1,4 @@
+import {signalAfter} from './network.js';
 import {featureActions} from './featured.js';
 import {submissions} from './submissions.js';
 import {catalogAdmin} from './catalog.js';
@@ -23,7 +24,7 @@ export async function hubRequest(action,data={},meta,timeout,options) {
   const headers={'X-Riffroom':'1'};
   if(meta) headers['X-Score']=encodeURIComponent(JSON.stringify(meta));
   const res=await apiFetch('/hub/'+action,{method:'POST',headers,body:meta?data:JSON.stringify(data),
-    signal:AbortSignal.timeout(timeout??(action==='catalog-import'?120000:20000)),keepalive:action==='config'},options);
+    signal:signalAfter(timeout??(action==='catalog-import'?120000:20000)),keepalive:action==='config'},options);
   if(!res.ok){
     const body=await res.json().catch(()=>null);
     const error=new Error(publicMessages.get(body?.error)||body?.error||'操作未完成，请稍后重试');
@@ -32,6 +33,8 @@ export async function hubRequest(action,data={},meta,timeout,options) {
     error.rejected=!!body?.error&&[400,401,403,404,409,413,422,429,503].includes(res.status);
     throw error;
   }
+  if(action==='catalog'&&res.headers.get('content-type')?.includes('text/html'))
+    throw Object.assign(Error('未获取到曲库数据'),{catalogCode:'HTML'});
   return ['file','stem-audio','review-file'].includes(action)?res.blob():res.json();
 }
 const open=id=>{const d=el(id);d.querySelector('.hub-error')?.remove();if(!d.open)d.showModal();};

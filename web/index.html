@@ -12,7 +12,7 @@
     {
       const lan=['/lan','/lan/','/lan.html'].includes(location.pathname);
       const path=lan?'/api/config?backend=lan':'/api/config';
-      window.bandableConfig=fetch(path,{cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(12000)}).catch(()=>null);
+      if(typeof globalThis.AbortSignal?.timeout==='function')window.bandableConfig=fetch(path,{cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(12000)}).catch(()=>null);
     }
   </script>
   <link rel="stylesheet" href="/style.css">
@@ -42,6 +42,7 @@
   <nav aria-label="曲库"><button id="online" aria-pressed="true"><i data-lucide="compass"></i>在线谱库</button><button id="mine" aria-pressed="false"><i data-lucide="library"></i>我的曲库</button><button id="space-open" aria-pressed="false"><i data-lucide="audio-lines"></i>乐队空间</button><button id="community-open" aria-pressed="false"><i data-lucide="radio"></i>组队社区</button></nav>
   <div class="reading"><button id="back" title="返回曲库" aria-label="返回曲库"><i data-lucide="chevron-left"></i><span>返回</span></button>
   <div class="song-info"><h2 id="title"></h2><div id="song-meta"></div></div><div class="reading-files">
+    <button id="reader-share" hidden title="分享当前版本" aria-label="分享当前版本" aria-haspopup="dialog"><i data-lucide="share-2"></i><span>分享</span></button>
     <button id="reader-favorite" hidden title="收藏当前版本" aria-label="收藏当前版本" aria-pressed="false" aria-haspopup="dialog"><i data-lucide="heart"></i><span>收藏</span></button>
     <button id="save" title="下载曲谱" aria-label="下载曲谱" aria-haspopup="dialog"><i data-lucide="download"></i>下载</button>
   </div></div>
@@ -581,6 +582,13 @@
   </section>
   <p id="check-error" role="alert"></p>
   <div class="room-actions"><button id="check-later">暂不参加</button><button id="check-action" class="primary">加入测试</button></div>
+</dialog>
+<dialog id="score-share" aria-labelledby="score-share-title">
+  <form method="dialog" class="pref-head"><h2 id="score-share-title">分享曲谱</h2><button aria-label="关闭"><i data-lucide="x"></i></button></form>
+  <strong data-title></strong>
+  <input readonly aria-label="公开曲谱链接" spellcheck="false">
+  <p role="status"></p>
+  <div class="work-ops"><button type="button" data-send hidden>系统分享</button><button type="button" data-copy class="primary">复制链接</button></div>
 </dialog>
 <dialog class="hub" id="download-box" aria-labelledby="download-title">
   <div class="pref-head"><h2 id="download-title">下载曲谱</h2><button data-close aria-label="关闭下载">×</button></div>

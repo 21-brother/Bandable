@@ -1,3 +1,4 @@
+import {signalAfter} from './network.js';
 import {localScoreFilter} from '../search-text.mjs';
 import {rehearsalStatus,rehearsalPlan} from './jam-status.js';
 import {apiFetch,lanEntry} from './api.js';
@@ -17,7 +18,7 @@ async function request(path,session,body={},meta) {
   if(meta) headers['X-Score']=encodeURIComponent(JSON.stringify(meta));
   const url='/rooms/'+(session?session.id+'/':'')+path;
   const result=await apiFetch(url,{method:'POST',headers,body:meta?body:JSON.stringify(body),
-    keepalive:path==='leave',signal:AbortSignal.timeout(['publish','score','retain','clip','stage','extra'].includes(path)?20000:5000)});
+    keepalive:path==='leave',signal:signalAfter(['publish','score','retain','clip','stage','extra'].includes(path)?20000:5000)});
   if(!result.ok) {
     const err=await result.json().catch(()=>({}));
     throw Object.assign(new Error(err.error||'排练服务暂不可用'),{status:result.status});
