@@ -1,3 +1,4 @@
+import {scoreQuery,searchKey} from './search-text.mjs';
 import {pinyin} from 'pinyin-pro';
 
 import {Converter} from 'opencc-js/t2cn';
@@ -5,21 +6,22 @@ const simplify=Converter({from:'tw',to:'cn'});
 const norm=s=>simplify(s.normalize('NFKC').toLowerCase().trim());
 const words=s=>s.split(/[,，、;；\n]+/u).map(t=>t.trim()).filter(Boolean);
 function phonetics(text){
-  if(!/\p{Script=Han}/u.test(text))return '';
+  if(!/\p{Script=Han}/u.test(text))return [];
   const parts=pinyin(norm(text),{toneType:'none',type:'array',nonZh:'consecutive'}).filter(s=>s.trim());
-  return parts.join('')+' '+parts.map(s=>/^[a-zü]+$/i.test(s)?s[0]:s).join('');
+  return [parts.join(''),parts.map(s=>/^[a-zü]+$/i.test(s)?s[0]:s).join('')];
 }
 function documentFor(r){
-  const aliases=r.instrument==='乐队合奏'?'主音 和弦 节奏吉他 贝斯 bass 鼓':'';
-  const fields=[r.title,r.author,r.version,r.arranger,r.transcriber,r.instrument,r.tags,aliases,phonetics(r.title),phonetics(r.author),...words(r.tags).map(phonetics)];
+  const fields=[r.title,r.author,r.version,r.arranger,r.transcriber,...phonetics(r.title),...phonetics(r.author)];
   if(r.workTitle){
     const info=JSON.parse(r.workInfo);
-    for(const tag of info.searchTags||[])fields.push(tag,phonetics(tag));
+    for(const name of JSON.parse(r.guestNames))fields.push(name,...phonetics(name));
+    for(const alias of JSON.parse(r.artistAliases))fields.push(alias,...phonetics(alias));
+    for(const tag of info.searchTags||[])fields.push(tag,...phonetics(tag));
     fields.push(info.genre,info.album,info.composer,info.lyricist,info.arranger);
-    if(r.workTitle!==r.title)fields.push(r.workTitle,phonetics(r.workTitle));
-    if(r.workArtist!==r.author)fields.push(r.workArtist,phonetics(r.workArtist));
+    if(r.workTitle!==r.title)fields.push(r.workTitle,...phonetics(r.workTitle));
+    if(r.workArtist!==r.author)fields.push(r.workArtist,...phonetics(r.workArtist));
   }
-  return norm(fields.join(' '));
+  return simplify(fields.filter(Boolean).map(searchKey).join(' '));
 }
 // Index one- and two-character queries as well as longer substrings. Verify
 // the complete terms against the normalized text after FTS narrows the set.
@@ -56,9 +58,17 @@ export function catalogSearch({db,one,all,transaction,check,label,meta,works}){
         DELETE FROM catalog_docs WHERE song=old.id;
         DELETE FROM catalog_tags WHERE song=old.id;
         DELETE FROM catalog_dirty WHERE song=old.id; END;`);
-    // Drop previously indexed private source notes on the first 0.11 startup.
-    if(init||!one("SELECT 1 FROM sqlite_master WHERE name='catalog_public_index'")){
-      db.exec('CREATE TABLE IF NOT EXISTS catalog_public_index(version INTEGER); INSERT OR IGNORE INTO catalog_dirty SELECT id FROM catalog');
+    // Rebuild older documents once. Their n-grams stop at punctuation and spaces.
+    db.exec('CREATE TABLE IF NOT EXISTS catalog_public_index(version INTEGER)');
+    if(!init&&one('SELECT 1 FROM catalog_public_index WHERE version=4'))return;
+    if(init||!one('SELECT 1 FROM catalog_public_index WHERE version=3')){
+      db.exec('DELETE FROM catalog_public_index; INSERT INTO catalog_public_index VALUES(4); INSERT OR IGNORE INTO catalog_dirty SELECT id FROM catalog');
+    }else{
+      // Upgrade only the index documents still attached to historical aliases.
+      db.exec(`INSERT OR IGNORE INTO catalog_dirty SELECT score FROM editions WHERE work IN (
+        SELECT id FROM works WHERE artist IN (SELECT original FROM artist_members WHERE original<>canonical)
+        UNION SELECT work FROM work_guests WHERE artist IN (SELECT original FROM artist_members WHERE original<>canonical));
+        UPDATE catalog_public_index SET version=4`);
     }
   });
   const rebuild=`DELETE FROM catalog_fts WHERE rowid IN (SELECT n FROM catalog_dirty d CROSS JOIN catalog_docs m ON m.song=d.song);
@@ -70,13 +80,19 @@ export function catalogSearch({db,one,all,transaction,check,label,meta,works}){
     if(!one('SELECT 1 FROM catalog_dirty LIMIT 1'))return;
     transaction(()=>{
       db.exec(rebuild);
-      const pending=db.prepare(`SELECT m.n,c.*,v.version,v.arranger,v.transcriber,w.title workTitle,w.info workInfo,a.name workArtist
+      const pending=db.prepare(`SELECT m.n,c.*,v.version,v.arranger,v.transcriber,w.title workTitle,w.info workInfo,a.name workArtist,
+        (SELECT json_group_array(name) FROM artist_aliases WHERE artist=a.id OR artist IN
+          (SELECT ga.id FROM work_guests g JOIN artist_identity ga ON ga.original=g.artist WHERE g.work=w.id)) artistAliases,
+        (SELECT json_group_array(ga.name) FROM work_guests g JOIN artist_identity ga ON ga.original=g.artist WHERE g.work=w.id) guestNames
         FROM catalog_dirty d CROSS JOIN catalog c ON d.song=c.id CROSS JOIN catalog_docs m ON d.song=m.song
-        JOIN catalog_detail v ON v.song=c.id JOIN editions e ON e.score=c.id JOIN works w ON w.id=e.work JOIN artists a ON w.artist=a.id`);
+        JOIN catalog_detail v ON v.song=c.id JOIN editions e ON e.score=c.id JOIN works w ON w.id=e.work JOIN artist_identity a ON w.artist=a.original`);
       for(const row of pending.iterate()){
         const doc=documentFor(row);
         put.run(row.n,grams(doc),doc);
-        for(const tag of words(norm(row.tags)))putTag.run(tag,row.id);
+        for(const tag of words(norm(row.tags))){
+          const value=tag.replace(/^#+/u,'').trim();
+          if(value)putTag.run(value,row.id);
+        }
       }
       db.exec('DELETE FROM catalog_dirty');
     });
@@ -86,18 +102,27 @@ export function catalogSearch({db,one,all,transaction,check,label,meta,works}){
   const changes=db.prepare('SELECT total_changes() writes,(SELECT data_version FROM pragma_data_version) dataVersion');
   function browse(d,admin=false,capture=null){
     const optional=(s,n)=>s==null||s===''?'':label(s,n);
-    const q=norm(optional(d.q,80)),genre=optional(d.genre,12),tag=norm(optional(d.tag,150));
+    const genre=optional(d.genre,12),input=norm(optional(d.q,80));
+    const {tags,terms}=scoreQuery(input);
+    if(d.tag)tags.add(norm(optional(d.tag,150)).replace(/^#+/u,''));
+    check(terms.length+tags.size<=12,'请缩短搜索词');
+    const q=terms.join(' ');
     const limit=d.limit??30,offset=d.offset??0;
     check(Number.isSafeInteger(limit)&&limit>0&&limit<=(admin?300:100)&&Number.isSafeInteger(offset)&&offset>=0);
     const filters=[admin?'1':'c.active=1'],args=[],order=[];
+    if(input&&!q&&!tags.size)filters.push('0');
     let from=' FROM catalog c';
     const missing="(c.author='待补充' OR c.source IN ('手动导入','待补充') OR c.difficulty=0 OR trim(c.tags)='')";
-    let sort='c.priority';
+    const states={live:'c.active=1',draft:'c.active=0 AND v.trashed=0 AND v.ever_live=0',
+      unlisted:'c.active=0 AND v.trashed=0 AND v.ever_live=1',trash:'v.trashed=1'};
+    let sort='c.priority',state='';
     if(admin){
-      const states={live:'c.active=1',draft:'c.active=0 AND v.trashed=0 AND v.ever_live=0',
-        unlisted:'c.active=0 AND v.trashed=0 AND v.ever_live=1',trash:'v.trashed=1',missing};
+      // Earlier clients used a pseudo-tab for missing metadata.
+      state=d.state==='missing'?'':d.state||'';
+      check(typeof state==='string'&&(!state||Object.hasOwn(states,state)));
+      check(d.missing===undefined||typeof d.missing==='boolean','待补资料筛选无效');
+      if(d.missing||d.state==='missing')filters.push(missing);
       const sorts={title:'c.title COLLATE NOCASE',hard:'c.difficulty DESC',easy:'c.difficulty=0,c.difficulty',source:'c.source COLLATE NOCASE'};
-      if(d.state){check(Object.hasOwn(states,d.state));filters.push(states[d.state]);}
       if(d.sort){check(Object.hasOwn(sorts,d.sort));sort=sorts[d.sort];}
       if(d.source){filters.push('instr(lower(c.source),lower(?))>0');args.push(label(d.source,100));}
       if(d.difficulty!==undefined){
@@ -123,16 +148,16 @@ export function catalogSearch({db,one,all,transaction,check,label,meta,works}){
     }
     if(d.sha!==undefined){check(typeof d.sha==='string'&&/^[a-f0-9]{64}$/.test(d.sha));filters.push('c.sha=?');args.push(d.sha);}
     works.sync();
-    if(q||tag||d.facets)flush();
+    if(q||tags.size||d.facets)flush();
     if(q){
-      const terms=q.split(/\s+/u),match=[...new Set(needles(q))];
-      check(terms.length<=12&&match.length<=100,'请缩短搜索词');
+      const match=[...new Set(needles(q))];
+      check(match.length<=100,'请缩短搜索词');
       from=' FROM catalog_fts f CROSS JOIN catalog_docs m ON m.n=f.rowid CROSS JOIN catalog c ON c.id=m.song';
       if(match.length){filters.push('catalog_fts MATCH ?');args.push(match.join(' AND '));}
       for(const term of terms){filters.push('instr(f.doc,?)>0');args.push(term);}
-      if(!admin||!d.sort)order.push(q,q);
+      if(!admin||!d.sort)order.push(terms.join(''),terms.join(''));
     }
-    if(tag){filters.push('c.id IN (SELECT song FROM catalog_tags WHERE tag=?)');args.push(tag);}
+    for(const tag of tags){filters.push('c.id IN (SELECT song FROM catalog_tags WHERE tag=?)');args.push(tag);}
     if(genre){filters.push('instr(c.instrument,?)>0');args.push(genre);}
     from+=' JOIN catalog_detail v ON v.song=c.id';
     const metrics={favorites:'(SELECT count(*) FROM cloud_scores cs WHERE cs.song=c.id)',clicks:'v.clicks',latest:'v.added'};
@@ -145,12 +170,34 @@ export function catalogSearch({db,one,all,transaction,check,label,meta,works}){
     if(grouped||d.workId||d.artistId){
       from+=' JOIN editions e ON e.score=c.id JOIN works w ON w.id=e.work';
       if(d.workId){filters.push('w.id=?');args.push(label(d.workId,48));}
-      if(d.artistId){filters.push('w.artist=?');args.push(label(d.artistId,48));}
+      if(d.artistId){
+        const artist=one('SELECT id FROM artist_identity WHERE original=?',label(d.artistId,48))?.id??null;
+        filters.push(`w.id IN (SELECT id FROM works WHERE artist IN (SELECT original FROM artist_members WHERE canonical=?)
+          UNION SELECT work FROM work_guests WHERE artist IN (SELECT original FROM artist_members WHERE canonical=?))`);
+        args.push(artist,artist);
+      }
     }
+    // Count each tab against the same search and filters. The checkbox count
+    // is scoped to the active tab, before pagination or cross-page selection.
+    let stats;
+    if(admin&&d.stats===true&&!capture){
+      const counts=Object.entries(states).map(([name,condition])=>'count(*) FILTER(WHERE '+condition+') AS '+name);
+      stats=one('SELECT count(*) AS total,'+counts.join(',')+
+        ',count(*) FILTER(WHERE '+missing+') AS missing'+
+        (state?',count(*) FILTER(WHERE '+states[state]+' AND '+missing+') AS missingInState':'')+
+        from+' WHERE '+filters.join(' AND '),...args);
+      if(!state)stats.missingInState=stats.missing;
+    }
+    if(state)filters.push(states[state]);
     if(admin&&capture)return capture(from,filters.join(' AND '),args);
     const where=from+' WHERE '+filters.join(' AND ');
-    const total=one((grouped?'SELECT count(DISTINCT e.work) n':'SELECT count(*) n')+where,...args).n;
-    const rank=q&&!(admin&&d.sort)?'lower(c.title)=? DESC,instr(lower(c.title),?)=1 DESC,':'';
+    const total=stats&&!grouped?stats[state||'total']:one((grouped?'SELECT count(DISTINCT e.work) n':'SELECT count(*) n')+where,...args).n;
+    const rank=q&&!(admin&&d.sort)?'search_key(c.title)=? DESC,instr(search_key(c.title),?)=1 DESC,':'';
+    // Open a management detail with the selected arrangement first, even beyond page one.
+    if(admin&&d.workId&&d.focusId){
+      sort='c.id=? DESC,'+sort;
+      order.push(label(d.focusId,120));
+    }
     const sorting=rank+sort+',c.id';
     const hits=grouped?all('WITH ranked AS (SELECT c.id,ROW_NUMBER() OVER(PARTITION BY e.work ORDER BY '+sorting+
       ') AS pos'+where+') SELECT c.* FROM ranked JOIN catalog c ON c.id=ranked.id JOIN catalog_detail v ON v.song=c.id WHERE ranked.pos=1 ORDER BY '+
@@ -162,11 +209,7 @@ export function catalogSearch({db,one,all,transaction,check,label,meta,works}){
       return item;
     });
     const result={items:grouped||admin||d.workId||d.artistId?works.enrich(items,admin):items,total};
-    if(admin&&d.stats===true){
-      result.stats=one('SELECT count(*) AS total,count(*) FILTER(WHERE active=1) AS live,'+
-        'count(*) FILTER(WHERE active=0 AND v.trashed=0 AND v.ever_live=0) AS draft,'+
-        'count(*) FILTER(WHERE active=0 AND v.trashed=0 AND v.ever_live=1) AS unlisted,count(*) FILTER(WHERE v.trashed=1) AS trash,count(*) FILTER(WHERE '+missing+') AS missing FROM catalog c JOIN catalog_detail v ON v.song=c.id');
-    }
+    if(stats)result.stats=stats;
     if(d.facets){
       const {writes,dataVersion}=changes.get();
       if(facetCache?.writes!==writes||facetCache.dataVersion!==dataVersion){

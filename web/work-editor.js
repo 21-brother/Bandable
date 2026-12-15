@@ -1,6 +1,6 @@
 import {node,action,external,mbTypes,mbPattern} from './works.js';
 
-const labels={title:'歌曲名',artist:'艺人 / 乐队',album:'专辑',year:'发行年份',genre:'风格',composer:'作曲',lyricist:'作词',arranger:'原曲编曲',tonic:'原调',bpm:'原曲 BPM',mbid:'作品',recordingMbid:'录音',artistMbid:'艺人'};
+const labels={title:'歌曲名',artist:'主艺人 / 乐队',album:'专辑',year:'发行年份',genre:'风格',composer:'作曲',lyricist:'作词',arranger:'原曲编曲',tonic:'原调',bpm:'原曲 BPM',mbid:'作品',recordingMbid:'录音',artistMbid:'艺人'};
 function parseId(k,text){
   if(!text)return '';
   const id=text.replace(new RegExp('^https://musicbrainz\\.org/'+mbTypes[k]+'/','i'),'').replace(/\/$/,'');
@@ -13,7 +13,7 @@ export function workEditor({request,open,account,saved}){
   const clear=()=>{generation++;saving=false;host.replaceChildren();dialog.close();};
   dialog.onclose=()=>{if(!dialog.open)clear();};
   dialog.oncancel=e=>{if(saving)e.preventDefault();};
-  function edit(rows,musicEnabled){
+  function edit(rows,musicEnabled,profileOnly=false){
     if(!account()||!rows.length||!rows[0]?.work)return;
     const uid=account(),first=rows[0].work;
     const modes={edit:'歌曲资料',move:'归入已有歌曲',split:'独立成新歌'};
@@ -22,7 +22,8 @@ export function workEditor({request,open,account,saved}){
     preview.append(node('summary','已选 '+rows.length+' 份曲谱 · 查看明细'));
     for(const r of rows)preview.append(node('p',r.title+' · '+r.author+' · '+r.instrument));
     const main=node('div');
-    host.replaceChildren(menu,preview,main);
+    dialog.querySelector('h2').textContent=profileOnly?'编辑歌曲资料':'歌曲管理';
+    host.replaceChildren(...(profileOnly?[]:[menu,preview]),main);
     for(const [key,text] of Object.entries(modes)){
       if(key==='edit'&&rows.length!==1)continue;
       const b=action(text,()=>{if(!saving&&b.getAttribute('aria-pressed')!=='true')render(key);});
@@ -36,7 +37,7 @@ export function workEditor({request,open,account,saved}){
       const fields={},form=node('form'),body=node('div'),error=node('p',null,'work-error');
       const submit=node('button',move?'确认归组':shared?'保存歌曲资料':'建立新歌','primary');
       submit.type='submit';error.setAttribute('role','alert');
-      const help=shared?'资料由 '+first.versions+' 份曲谱共享，含未上架版本。保存后歌名与艺人以这里为准。':
+      const help=shared?'资料由 '+first.versions+' 份曲谱共享，含未上架版本。修改曲名或补齐艺人后，若同一艺人下只有一首资料兼容的同名歌曲，系统会自动归组。':
         move?'只移动勾选的曲谱，采用目标歌曲的资料。没有剩余版本的旧歌曲资料将被移除。':
         '将选中的曲谱合为一首独立歌曲，即使同名也分开显示。请重新核对歌曲资料。';
       main.replaceChildren(node('p',help+' 原谱文件与上下架状态不变。','work-hint'),form);
@@ -68,7 +69,7 @@ export function workEditor({request,open,account,saved}){
           if(!valid()||q!==search.value.trim())return;
           results.replaceChildren();
           for(const {work:w,title,author} of items){
-            const text=[w.title,w.artist,w.album,w.year,w.versions+' 版','示例谱 '+title+' · '+author].filter(Boolean).join(' · ');
+            const text=[w.title,w.artists?.map(a=>a.name).join('、')||w.artist,w.album,w.year,w.versions+' 版','示例谱 '+title+' · '+author].filter(Boolean).join(' · ');
             const b=action(text,()=>{
               target=w;
               picked.textContent='目标歌曲 · '+text;
@@ -97,12 +98,20 @@ export function workEditor({request,open,account,saved}){
           if(mbTypes[k])input.placeholder='粘贴 '+mbTypes[k]+' 网址或 MBID';
           label.append(input);(mbTypes[k]?mb:grid).append(label);
         }
+        if(Array.isArray(first.artists)){
+          const guests=fields.guests=node('textarea');
+          guests.rows=2;guests.maxLength=1515;
+          guests.value=shared?first.artists.slice(1).map(a=>a.name).join('\n'):'';
+          guests.placeholder='每行一位，按署名顺序填写，不重复填写主艺人';
+          const label=node('label','合作艺人 · 可选','work-search-label');
+          label.append(guests);mb.before(label);
+        }
         const tags=fields.searchTags=node('textarea');
         tags.name='searchTags';tags.rows=2;tags.maxLength=2048;
         tags.value=shared?(first.searchTags||[first.alias]).filter(Boolean).join('，'):'';
         tags.placeholder='例如 未闻花名，花名未闻，Anohana';
         const tagLabel=node('label','关联标签','work-search-label');
-        const help=node('p','同一首歌的所有版本共享。用于搜索，不在曲谱列表、筛选和热门标签中展示。多个别名、作品名用逗号或换行分隔。');
+        const help=node('p','同一首歌的所有版本共享。普通搜索可匹配，玩家看不到关联标签列表。多个别名、作品名用逗号或换行分隔。');
         const chips=node('div',null,'work-chips');
         function drawTags(){
           const values=new Map();
@@ -167,12 +176,12 @@ export function workEditor({request,open,account,saved}){
           const profile={};
           for(const [k,input] of Object.entries(fields)){
             const v=input.value.trim();
-            profile[k]=mbTypes[k]?parseId(k,v):k==='bpm'&&v?Number(v):v;
+            profile[k]=k==='guests'?v.split(/\r?\n/u).map(s=>s.trim()).filter(Boolean):mbTypes[k]?parseId(k,v):k==='bpm'&&v?Number(v):v;
           }
           saving=submit.disabled=close.disabled=true;
           const items=rows.map(({id,revision})=>({id,revision}));
-          const {affected}=await request('catalog-work',{account:uid,mode,items,workId:target?.id,revision:target?.revision,profile});
-          if(valid()){clear();await saved('已更新歌曲资料与版本关联 · '+affected+' 份曲谱');}
+          const {affected,grouping}=await request('catalog-work',{account:uid,mode,items,workId:target?.id,revision:target?.revision,profile});
+          if(valid()){clear();await saved(grouping==='merged'?'已将 '+affected+' 份曲谱归入同名歌曲':grouping==='conflict'?'已保存歌曲资料，归组需人工核对，已保留独立分组':(shared?'已更新歌曲资料':'已更新歌曲归组')+' · '+affected+' 份曲谱');}
         }catch(e){if(valid())error.textContent=e.message;}
         finally{saving=submit.disabled=close.disabled=false;}
       };

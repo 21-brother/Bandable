@@ -6,7 +6,7 @@ const tips=[
   '收藏的曲谱汇总默认收藏夹和自建歌单里的曲谱，重复收藏只显示一次。',
   '当前设备的打开记录。移除记录不会删除设备上的原文件或云谱。',
   '在这里整理曲序或公开歌单。只有已上架的曲谱可公开分享。',
-  '点击标签直达播放位置。只有你能看到这些标签，本地原谱不会随标签上传。'
+  '点击曲名展开或收起，点击标签跳到对应位置或恢复循环。标签仅自己可见。'
 ];
 export function personalPanel({owner,login,upload,select}){
   const panel=el('personal-panel'),picker=el('cloud-pick'),status=el('upload-status');

@@ -20,6 +20,7 @@ const copy=(file,target)=>{
   mkdirSync(dirname(target),{recursive:true});
   cpSync(resolve(root,file),target,{recursive:true});
 };
+copy('search-text.mjs',resolve(out,'search-text.mjs'));
 copy('sidecar.mjs',resolve(out,'sidecar.mjs'));
 copy('gtp.mjs',resolve(out,'gtp.mjs'));
 copy('grade.mjs',resolve(out,'grade.mjs'));
@@ -38,7 +39,7 @@ for(const [module,folder,files] of [
   for(const file of files)copy('node_modules/'+module+'/'+file,resolve(out,folder,file));
 }
 for(const file of ['worker/index.mjs','worker/wrangler.json','frontend.mjs','worker/setup.mjs','worker/README.md'])copy(file,resolve(dir,file));
-writeFileSync(resolve(dir,'package.json'),JSON.stringify({name:'riffroom-frontend',private:true,version,type:'module',
+writeFileSync(resolve(dir,'package.json'),JSON.stringify({name:'bandable-frontend',private:true,version,type:'module',
   scripts:{start:'node frontend.mjs',configure:'node worker/setup.mjs',verify:'wrangler deploy --dry-run --config worker/wrangler.json',deploy:'wrangler deploy --config worker/wrangler.json'},
   devDependencies:{wrangler:'4.173.1'}},null,2));
 writeFileSync(resolve(out,'_headers'),"/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: same-origin\n  Permissions-Policy: microphone=(self), camera=()\n  X-Frame-Options: DENY\n  Cache-Control: no-cache\n");
@@ -52,7 +53,7 @@ if(ci){
   console.log('Prepared',dir);
   process.exit(0);
 }
-const zip=resolve(root,'dist','Riffroom-Frontend-'+version+'.zip');
+const zip=resolve(root,'dist','Bandable-Frontend-'+version+'.zip');
 const proc=process.platform==='win32'?spawnSync('tar.exe',['-a','-cf',zip,'worker','package.json','frontend.mjs'],{cwd:dir,stdio:'inherit'}):
   spawnSync('zip',['-qr',zip,'worker','package.json','frontend.mjs'],{cwd:dir,stdio:'inherit'});
 if(proc.status!==0)throw proc.error||Error('ZIP 打包失败');

@@ -2,10 +2,10 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="riffroom-version" content="__WEB_VERSION__">
+  <meta name="bandable-version" content="__WEB_VERSION__">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>乐队有谱 · RiffRoom</title>
-  <meta name="description" content="乐队有谱（RiffRoom）支持在线找谱、本地读谱、分轨练习和远程合奏。和队友共享乐谱、标注与排练录音。">
+  <title>乐队有谱 · Bandable</title>
+  <meta name="description" content="乐队有谱（Bandable）支持在线找谱、本地读谱、分轨练习和远程合奏。和队友共享乐谱、标注与排练录音。">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='11' fill='%234357dc'/%3E%3Cpath d='M7 15v6m5.5-10v14M18 8v20m5.5-16v12M29 15v6' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/sections.css">
@@ -33,6 +33,7 @@
   <nav aria-label="曲库"><button id="online" aria-pressed="true"><i data-lucide="compass"></i>在线谱库</button><button id="mine" aria-pressed="false"><i data-lucide="library"></i>我的曲库</button><button id="space-open" aria-pressed="false"><i data-lucide="audio-lines"></i>乐队空间</button><button id="community-open" aria-pressed="false"><i data-lucide="radio"></i>组队社区</button></nav>
   <div class="reading"><button id="back" title="返回曲库" aria-label="返回曲库"><i data-lucide="chevron-left"></i><span>返回</span></button>
   <div class="song-info"><h2 id="title"></h2><div id="song-meta"></div></div><div class="reading-files">
+    <button id="reader-favorite" hidden title="收藏当前版本" aria-label="收藏当前版本" aria-pressed="false" aria-haspopup="dialog"><i data-lucide="heart"></i><span>收藏</span></button>
     <button id="save" title="下载曲谱" aria-label="下载曲谱" aria-haspopup="dialog"><i data-lucide="download"></i>下载</button>
   </div></div>
   <div class="global-tools">
@@ -230,16 +231,14 @@
       <button data-chart="latest" aria-pressed="false"><i data-lucide="clock-3"></i>最新曲谱</button>
     </div>
     <div class="bar"><div class="catalog-title"><h2 id="heading">探索曲谱</h2><span id="item-count" aria-live="polite"></span></div>
-      <div class="filters" id="filters" role="group" aria-label="曲谱分类"></div>
       <select id="review-filter" hidden aria-label="个人云谱范围">
         <option value="all">全部曲谱与精校</option><option value="upload">我上传的曲谱</option>
         <option value="reviewed">我的精校数据</option><option value="published">已发布精校</option><option value="only">待匹配原谱</option>
       </select>
       <select id="favorite-scope" aria-label="筛选收藏范围" hidden><option value="all">全部收藏的曲谱</option><option value="default">仅默认收藏夹</option></select>
       <button id="create-list" hidden><i data-lucide="list-plus"></i>新建歌单</button>
-      <label class="search"><i data-lucide="search"></i><input id="query" maxlength="80" type="search" placeholder="曲名、作者、拼音或标签" aria-label="搜索曲名、艺人、作品或标签"></label>
+      <label class="search"><i data-lucide="search"></i><input id="query" maxlength="80" type="search" placeholder="曲名、艺人、作品或 #电吉他" aria-label="搜索曲名、艺人、作品，输入 # 搜曲谱标签"></label>
     </div>
-    <div id="discovery"><button id="works-mode" aria-pressed="true" title="切换按歌曲或按曲谱展示">按歌曲</button><button id="manage-scores" hidden><i data-lucide="settings"></i>曲谱管理</button><div id="catalog-tags" aria-label="热门曲谱标签"></div></div>
     <div id="shelves" hidden></div>
     <div id="filter-bar">
 
@@ -334,7 +333,7 @@
       <button id="pick-loop" type="button" aria-pressed="false" title="依次点选起止音符来循环，可跨页"><i data-lucide="scan"></i><span>框选</span></button>
       <button id="mark-add" disabled title="在当前播放位置添加个人标签" aria-label="添加播放标签"><i data-lucide="bookmark-plus"></i><span>标签</span></button>
       <div id="mark-strip" hidden role="group" aria-label="本谱的个人播放标签"></div>
-      <small>拖选音符或点「框选」指定首尾，点「标签」保存位置和循环</small>
+      <small>点「标签」记下当前位置，开启循环时同时保存循环范围</small>
     </div>
     <div id="practice-options" hidden>
       <div class="steps" role="group" aria-label="整曲变调">
@@ -703,7 +702,7 @@
   <p id="edition-status" role="status"></p>
 </dialog>
 <dialog id="about"><form method="dialog"><button aria-label="关闭"><i data-lucide="x"></i></button></form>
-<h2>乐队有谱 · RiffRoom</h2>
+<h2>乐队有谱 · Bandable</h2>
 <p>乐队曲谱与在线排练平台</p>
 <p>调性分析使用 <a href="https://github.com/napulen/AugmentedNet" target="_blank" rel="noopener">AugmentedNet</a> 的本地调性模型，© 2021 Néstor Nápoles López · <a href="/AugmentedNet-LICENSE.txt" target="_blank">MIT 许可</a>。</p>
 <p>上传的私人原谱使用个人云空间。收藏只记录在线曲目的引用，已收藏的曲目下架后仍可打开，移入回收站后暂不可用。下载直接保存文件到设备。最近打开保存在本机，清除网站数据会移除本机记录。</p>
@@ -795,13 +794,50 @@
   <div id="pick-note" role="status"></div>
   <div class="pick-foot"><button data-close>取消</button><button class="primary" id="pick-save" disabled>保存精选</button></div>
 </dialog>
+<dialog class="hub" id="artist-box" aria-labelledby="artist-heading">
+ <div class="pref-head"><h2 id="artist-heading">艺人管理</h2><button id="artist-close" data-close aria-label="关闭艺人管理">×</button></div>
+ <section id="artist-review" hidden></section>
+ <section id="artist-picker">
+  <button id="artist-scan" class="primary" hidden>扫描全库 · 别名与合作署名</button>
+  <p>选择主艺人。这里统计全部歌曲，公开艺人页只显示已上架歌曲。</p>
+  <input id="artist-query" type="search" aria-label="搜索艺人或别名" maxlength="100" placeholder="搜索艺人或别名">
+  <div id="artist-list"></div>
+  <footer><button id="artist-prev">上一页</button><span id="artist-page"></span><button id="artist-next">下一页</button></footer>
+ </section>
+ <section id="artist-editor" hidden>
+  <header><button id="artist-back">‹ 更换艺人</button><strong id="artist-name"></strong></header>
+  <div id="artist-form">
+   <label for="artist-names">别名 · 每行一个，最多 32 个</label>
+   <textarea id="artist-names" rows="5" maxlength="3232" placeholder="填写谱库内使用的完整写法，例如&#10;痛仰&#10;痛苦的信仰（痛仰）"></textarea>
+   <div id="artist-suggest"></div>
+   <p>已确认的别名共用一个艺人页，也可用于搜索和新谱归组。已有别名也可以直接预览，补正旧歌曲的艺人归属。移除别名不会撤销已保存的归属。</p>
+  </div>
+  <div id="artist-plan" hidden>
+   <p id="artist-delta"></p>
+   <strong id="artist-count"></strong>
+   <p>覆盖全部上架状态。合并时保留各版本原谱、署名和关联标签。有独立资料的歌曲只更新艺人归属。合作署名重叠时需要人工核对。</p>
+   <div id="artist-changes"></div>
+  </div>
+  <footer><button id="artist-revise">返回修改</button><button class="primary" id="artist-submit">预览归组</button></footer>
+ </section>
+ <div id="artist-note" role="status"></div>
+</dialog>
 <dialog class="hub" id="catalog-box" aria-label="管理在线谱库">
- <div class="pref-head"><h2>曲谱管理</h2><button type="button" id="manage-picks">首页精选</button><button type="button" id="catalog-import">批量导入</button><button class="primary" id="catalog-add" type="button">新增曲谱</button><button data-close aria-label="关闭">×</button></div>
- <div id="catalog-states" role="group" aria-label="上架状态">
-  <button data-state="" aria-pressed="true">全部 <b></b></button><button data-state="live">已上架 <b></b></button><button data-state="draft"><span>未上架</span> <b></b></button><button data-state="unlisted" title="曾经上架，现已停止公开展示" hidden>已下架 <b></b></button><button data-state="trash">回收站 <b></b></button><button data-state="missing" title="作者或来源待补充、无标签或难度待评估">待补资料 <b></b></button>
+ <div class="pref-head"><h2>曲谱管理</h2><button type="button" id="artist-manage" hidden>艺人管理</button><button type="button" id="manage-picks">首页精选</button><button type="button" id="catalog-import">批量导入</button><button class="primary" id="catalog-add" type="button">新增曲谱</button><button data-close aria-label="关闭">×</button></div>
+ <div class="catalog-status-bar">
+  <div id="catalog-states" role="group" aria-label="上架状态">
+   <button data-state="" aria-pressed="true">全部 <b></b></button>
+   <button data-state="live">已上架 <b></b></button>
+   <button data-state="draft"><span>未上架</span> <b></b></button>
+   <button data-state="unlisted" title="曾经上架，现已停止公开展示" hidden>已下架 <b></b></button>
+   <button data-state="trash">回收站 <b></b></button>
+  </div>
+  <label id="catalog-missing-filter" title="作者或来源待补充、无曲谱标签或难度待评估" hidden>
+   <input type="checkbox" form="catalog-search" name="missing" value="true" aria-label="仅看待补资料">仅看待补资料 <b id="catalog-missing-count"></b>
+  </label>
  </div>
  <form id="catalog-search">
-  <input name="q" type="search" aria-label="搜索后台曲谱" placeholder="曲名、艺人、拼音或两类标签" maxlength="80">
+  <input name="q" type="search" aria-label="搜索后台曲谱" placeholder="曲名、关联词或 #曲谱标签" maxlength="80">
   <input name="source" type="search" aria-label="筛选来源" placeholder="按来源查找" maxlength="100">
   <select name="genre" aria-label="筛选分类"><option value="">全部分类</option></select>
   <select name="difficulty" aria-label="筛选难度"><option value="">全部难度</option></select>
@@ -830,7 +866,7 @@
  </div>
  <div id="catalog-notice" role="status" hidden></div>
  <div id="catalog-body">
-  <div class="catalog-line catalog-labels"><span></span><span>曲名 / 作者</span><span>分类 / 难度</span><span>来源 · 仅管理员可见</span><span>曲谱标签</span><span>状态</span><span>操作</span></div>
+  <div class="catalog-line catalog-labels"><span></span><span>曲名 / 作者</span><span>分类 / 难度</span><span>来源 · 仅管理员可见</span><span>曲谱标签</span><span>关联标签</span><span>状态</span><span>操作</span></div>
   <div id="catalog-items"></div>
  </div>
  <div id="catalog-nav"></div>
@@ -847,6 +883,11 @@
    <label>分类<select name="instrument"><option value="">保留原分类</option></select></label>
    <label>原谱难度<select name="difficulty"><option value="">保留原难度</option></select></label>
    <label>追加曲谱标签<input name="tags" maxlength="150" placeholder="多个标签用逗号分隔，自动去重"></label>
+   <div id="batch-related" hidden>
+    <label>追加关联标签<input name="addSearchTags" maxlength="2048" placeholder="别名、作品名等，用逗号分隔"></label>
+    <label>移除关联标签<input name="removeSearchTags" maxlength="2048" placeholder="填写完整关联词，用逗号分隔"></label>
+    <small>关联标签由同一首歌的所有版本共享，修改会影响未选中的版本。</small>
+   </div>
   </div>
   <label id="batch-confirm" class="shelf-check"><input type="checkbox" name="confirmed"><span></span></label>
   <p role="alert" hidden></p>
@@ -870,8 +911,9 @@
  <div class="pref-head"><h2 id="entry-heading">新增曲谱</h2><button data-close aria-label="关闭">×</button></div>
  <form id="entry-form">
   <label>原谱文件 · 上限 12 MB<input type="file" name="file" accept=".gp,.gtp,.gp3,.gp4,.gp5,.gpx,.mxl,.xml,.musicxml,.pdf"></label>
-  <label>曲名<input name="title" required maxlength="150"></label>
-  <label>原作艺人<input name="author" required maxlength="100"></label>
+  <p id="entry-scope"></p>
+  <label>谱面标题<input name="title" required maxlength="150"></label>
+  <label>谱面艺人署名<input name="author" required maxlength="100"></label>
   <label>版本名称<input name="version" placeholder="如 指弹独奏版" maxlength="100"></label>
   <label>本版改编者<input name="arranger" maxlength="100" placeholder="未确认可留空"></label>
   <label>本版制谱者<input name="transcriber" maxlength="100" placeholder="未确认可留空"></label>
@@ -880,7 +922,7 @@
   <small id="entry-rating-hint" hidden>选择具体难度将锁定该评级。改用自动评级后，算法升级时会重新计算。</small>
   <label>来源 · 仅管理员可见<input name="source" required maxlength="100"></label>
   <label>曲谱标签<input name="tags" maxlength="150" placeholder="指弹，木吉他，日语"></label>
-  <p>曲谱标签公开显示，可用于筛选。别名和作品名请在「歌曲管理」填写关联标签。</p>
+  <small>仅用于这份曲谱，公开显示。玩家输入 #木吉他 可精确搜索。</small>
   <label class="shelf-check"><input type="checkbox" name="active">对所有用户上架</label>
   <p>下架后从首页和搜索中隐藏，已收藏的用户仍可打开。回收站中的原谱无法打开。替换原谱请新建条目，避免已有标注或录音错位。</p>
   <p role="alert" hidden></p>

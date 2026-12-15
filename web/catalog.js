@@ -1,3 +1,4 @@
+import {artistAliases} from './artist-aliases.js';
 import {workEditor} from './work-editor.js';
 import {importLibrary} from './import-library.js';
 const el=id=>document.getElementById(id);
@@ -7,7 +8,7 @@ function node(tag,text,style){
   if(style)n.className=style;
   return n;
 }
-export function catalogAdmin({request,button,open,run,saveFile,updated,preview}){
+export function catalogAdmin({songs,request,button,open,run,saveFile,updated,preview}){
   const box=el('catalog-box'),form=el('entry-form'),fields=form.elements,search=el('catalog-search');
   const rows=el('catalog-items'),nav=el('catalog-nav'),notice=el('catalog-notice');
   const batch=el('batch-form'),all=el('catalog-all'),selected=new Map(),tabs=el('catalog-states').children;
@@ -16,7 +17,7 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
   const pageSize=el('catalog-limit'),selectFilter=el('catalog-select-filter');
   const jobBox=el('catalog-job'),meter=el('job-meter'),stop=el('job-stop');
   const actions={live:'批量上架',unlisted:'批量下架',trash:'移入回收站',restore:'恢复曲谱',edit:'批量编辑',accept:'采用评级建议',rate:'加入重评队列'};
-  let totalMatches=0,scope=null,bulkEnabled=false,job=null,jobTimer,jobGeneration=0,selecting=false;
+  let totalMatches=0,scope=null,bulkEnabled=false,relatedEnabled=false,job=null,jobTimer,jobGeneration=0,selecting=false;
   const number=n=>n.toLocaleString('zh-CN');
   function clearSelection(){
     selected.clear();scope=null;
@@ -25,6 +26,7 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
     const filters=[...tabs].filter(t=>t.dataset.state===state&&state).map(t=>t.textContent.split(' ')[0]);
     for(const [k,v] of Object.entries(params)){
       if(k==='sort')continue;
+      if(k==='missing'){filters.push('仅看待补资料');continue;}
       const field=search.elements.namedItem(k);
       filters.push(field?.selectedOptions?.[0]?.textContent||(k==='source'?'来源 ':'搜索 ')+v);
     }
@@ -100,9 +102,10 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
     finally{selecting=false;syncSelection();}
   });
   pageSize.onchange=()=>load(0);
+  artistAliases({request,open,account:()=>account,saved});
   const profiles=workEditor({request,open,account:()=>account,saved});
   el('catalog-work').onclick=()=>profiles.edit([...selected.values()],musicEnabled);
-  let sourceRequest=null,sourceKey='',timer;
+  let timer;
   for(const key of ['instrument','difficulty']){
     for(const opt of fields[key].options){
       search.elements[key==='instrument'?'genre':key].append(opt.cloneNode(true));
@@ -113,6 +116,7 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
   fields.difficulty.append(keepGrade);
   let ratingStatus=null,pollTimer,pollId=0;
   const ratingFilter=el('catalog-rating-filter'),progress=el('rating-progress');
+  const missingFilter=search.elements.namedItem('missing'),missingCount=el('catalog-missing-count');
   const gradeName=n=>n?fields.difficulty.options[n]?.text:'待评估';
   function eligible(item){
     return item.state!=='trash'&&item.ext!=='pdf'&&item.rating&&item.rating.mode!=='manual';
@@ -155,7 +159,6 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
         if(token!==pollId||!box.open)return;
         showRating(next);
         if(!next.running){
-          sourceRequest=null;
           if(!selected.size&&!scope)await load(offset);
           else message('评级完成。请刷新并重新选择需要操作的曲谱。');
           if(next.changed)await updated();
@@ -189,7 +192,7 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
     await request('catalog-accept-ratings',{account,items,confirmed:true});
     if(session===epoch)await saved('已采用 '+items.length+' 份建议，后续按算法版本自动更新');
   });
-  ratingFilter.onchange=()=>query();
+  missingFilter.onchange=ratingFilter.onchange=()=>query();
   const error=(f,message='')=>{
     const n=f.querySelector('[role=alert]');
     n.hidden=!message;n.textContent=message;
@@ -215,47 +218,21 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
         fields.difficulty.value='';
       }
     }
+    el('entry-scope').textContent=item?'仅修改《'+item.work.title+'》的这一份曲谱。若歌曲缺少艺人，补齐后会尝试归入同名同艺人的歌曲。':
+      '首次入库将按谱面标题和艺人匹配歌曲，关联标签可在歌曲资料中维护。';
     open('entry-box');
   }
   fields.file.onchange=()=>{
     const file=fields.file.files[0];
     if(file&&!fields.namedItem('title').value)fields.namedItem('title').value=file.name.replace(/\.[^.]+$/,'');
   };
-  // Keep staff data out of public song objects, personal collections and local history.
   function render(uid){
-    const online=[...document.querySelectorAll('#list [data-catalog-id]')];
-    el('manage-scores').hidden=!uid;
-    if(uid!==account){
-      clear();account=uid;
-      for(const row of online){
-        row.querySelector('.staff-source')?.remove();
-        row.querySelector('.staff-edit')?.remove();
-        row.querySelector('.toolbar button').hidden=false;
-      }
-    }
-    if(!uid||!online.length)return;
-    const ids=online.map(r=>r.dataset.catalogId);
-    const key=JSON.stringify(online.map(r=>[r.dataset.catalogId,r.dataset.catalogRevision]));
-    if(key!==sourceKey||!sourceRequest){
-      sourceKey=key;
-      sourceRequest=request('catalog-admin',{ids,limit:ids.length});
-    }
-    const pending=sourceRequest;
-    pending.then(({items})=>{
-      if(account!==uid||pending!==sourceRequest)return;
-      const map=new Map(items.map(s=>[s.id,s]));
-      for(const row of online){
-        const item=map.get(row.dataset.catalogId);
-        if(!row.isConnected||!item||row.querySelector('.staff-source'))continue;
-        const source=node('small','来源 · '+item.source,'staff-source');
-        source.title=item.source;row.querySelector('.piece>span').append(source);
-        const action=button('编辑',()=>edit(item));
-        action.className='staff-edit';
-        action.title='编辑曲谱 · '+item.title;action.setAttribute('aria-label',action.title);
-        const bar=row.querySelector('.toolbar');
-        bar.prepend(action);
-      }
-    }).catch(()=>{if(sourceRequest===pending)sourceRequest=null;});
+    if(uid===account)return;
+    clear();account=uid;
+    songs.setEditors(uid?{
+      song:(item,enabled)=>profiles.edit([item],enabled,true),
+      version:edit
+    }:null);
   }
   function syncSelection(){
     ratingActions();
@@ -350,18 +327,14 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
     const input=node('input');input.type='checkbox';input.value=item.id;
     input.setAttribute('aria-label','选择 '+item.title);
     input.onchange=()=>select([item],input.checked);
-    const title=button(item.title,()=>inspect(item,title));
-    title.className='catalog-name';title.title=item.state==='trash'?'请先恢复曲谱':'查看曲谱 · '+item.title;
+    const title=button(item.title,()=>songs.manage(item));
+    title.className='catalog-name';title.title=item.state==='trash'?'请先恢复曲谱':'查看歌曲资料和曲谱版本 · '+item.title;
     const name=node('div',null,'catalog-main');
     name.append(title,node('small',item.author+' · '+item.ext.toUpperCase()+(item.tracks?' · '+item.tracks+' 轨':'')));
     if(item.work){
-      const entry=button('歌曲 · '+item.work.title+' · '+item.work.versions+' 版',()=>profiles.edit([item],musicEnabled));
-      entry.className='work-admin';entry.title='编辑歌曲资料与版本归属';
-      name.append(entry);
-      if(item.work.searchTags?.length){
-        const tags=node('small','关联 · '+item.work.searchTags.join('、'),'work-tag-summary');
-        tags.title=tags.textContent;name.append(tags);
-      }
+      const artists=item.work.artists?.map(a=>a.name).join('、');
+      name.append(node('small','歌曲 · '+item.work.title+' · '+item.work.versions+' 版'));
+      if(artists&&artists!==item.author)name.append(node('small','艺人 · '+artists));
     }
     const instrument=node('div',item.instrument,'catalog-kind');
     instrument.append(node('small',gradeName(item.difficulty)));
@@ -380,7 +353,8 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
       source.textContent=item.source==='手动导入'?'手动导入 · 待补来源':'待补来源';
     }
     if(!item.difficulty)instrument.querySelector('small').className='catalog-missing';
-    const tags=node('div',item.tags||'未加标签','catalog-keywords');
+    const tags=node('div',item.tags?.split(',').map(tag=>'#'+tag).join(' ')||'未加标签','catalog-keywords');
+    const related=node('div',item.work?.searchTags?.join(' · ')||'—','catalog-related');
     if(!item.tags)tags.classList.add('catalog-missing');
     const trash=item.state==='trash';
     if(item.version||item.arranger||item.transcriber)name.append(node('small',[item.version,item.arranger&&'改编 '+item.arranger,item.transcriber&&'制谱 '+item.transcriber].filter(Boolean).join(' · ')));
@@ -403,7 +377,7 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
       const view=button('查看',()=>inspect(item,view));
       view.className='catalog-view';
       view.setAttribute('aria-label','查看曲谱 · '+item.title);
-      ops.append(view,button('编辑',()=>edit(item)),download);
+      ops.append(view,download);
     }
     if(eligible(item)){
       const again=button('重评',()=>regrade([item]));
@@ -411,7 +385,7 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
       again.setAttribute('aria-label','重评 '+item.title);
       ops.append(again);
     }
-    line.append(input,name,instrument,source,tags,status,ops);
+    line.append(input,name,instrument,source,tags,related,status,ops);
     return line;
   }
   async function load(start=0,success=''){
@@ -419,13 +393,16 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
     stopPoll();
     const id=++generation,limit=Number(pageSize.value);
     totalMatches=0;
+    missingCount.textContent='';
     rows.replaceChildren();nav.replaceChildren();page=[];syncSelection();
     el('catalog-total').textContent='正在查询…';message();
     for(const tab of tabs)tab.setAttribute('aria-pressed',tab.dataset.state===state);
     try{
-      const {items,total,stats,canDelete,ratingStatus:progressState,musicEnabled:enabled,bulkEnabled:supported,bulkJob}=await request('catalog-admin',{...params,state,offset:start,limit,stats:true});
+      const {items,total,stats,canDelete,ratingStatus:progressState,musicEnabled:enabled,bulkEnabled:supported,relatedTagsEnabled,artistAliasesEnabled,artistScanEnabled,bulkJob}=await request('catalog-admin',{...params,state,offset:start,limit,stats:true});
       if(id!==generation)return;
-      bulkEnabled=!!supported;
+      el('artist-manage').hidden=!artistAliasesEnabled;
+      el('artist-scan').hidden=!artistScanEnabled;
+      bulkEnabled=!!supported;relatedEnabled=!!relatedTagsEnabled;
       pageSize.options[2].disabled=!bulkEnabled;
       totalMatches=total;
       if(bulkJob?.running)clearSelection();
@@ -438,6 +415,13 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
       if(start&&start>=total)return load(Math.max(0,Math.ceil(total/limit)-1)*limit,success);
       page=items;offset=start;
       splitStates=Object.hasOwn(stats,'unlisted');
+      const supportedMissing=Number.isInteger(stats.missingInState);
+      el('catalog-missing-filter').hidden=!supportedMissing;
+      if(params.missing&&!supportedMissing){
+        totalMatches=0;page=[];clearSelection();syncSelection();
+        throw Error('请升级后端后再使用待补资料筛选。');
+      }
+      if(supportedMissing)missingCount.textContent=number(stats.missingInState);
       for(const tab of tabs){
         const key=tab.dataset.state;
         if(key==='unlisted')tab.hidden=!splitStates;
@@ -457,7 +441,7 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
         }
       }
       rows.append(fragment);
-      if(!total)rows.append(node('p',stats.total?'没有匹配的曲谱，请重置或调整筛选条件。':'曲库为空，可新增曲谱或批量导入原谱。'));
+      if(!total)rows.append(node('p',stats.total||state||Object.keys(params).length?'没有匹配的曲谱，请重置或调整筛选条件。':'曲库为空，可新增曲谱或批量导入原谱。'));
       syncSelection();
       el('catalog-body').scrollTop=0;
       const prev=button('上一页',()=>load(offset-limit)),next=button('下一页',()=>load(offset+limit));
@@ -472,6 +456,7 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
     clearTimeout(timer);clearSelection();
     params=Object.fromEntries([...new FormData(search)].map(([k,v])=>[k,v.trim()]).filter(([,v])=>v));
     if('difficulty' in params)params.difficulty=Number(params.difficulty);
+    if('missing' in params)params.missing=true;
     return load();
   }
   function reset(){
@@ -491,7 +476,7 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
   };
   el('catalog-reset').onclick=reset;
   el('catalog-refresh').onclick=query;
-  el('manage-scores').onclick=el('catalog-manage').onclick=()=>{suspended=false;open('catalog-box');reset();};
+  el('catalog-manage').onclick=()=>{suspended=false;open('catalog-box');reset();};
   el('catalog-add').onclick=()=>edit(null);
   const picker=el('picks-box'),pickSearch=el('pick-query'),pickSave=el('pick-save');
   const note=el('pick-note'),limitPicks=9;
@@ -575,9 +560,9 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
     stopPoll();stopTracking();clearTimeout(timer);generation++;clearSelection();page=[];rows.replaceChildren();
   };
   async function saved(text,resetFilters=false){
-    clearSelection();sourceRequest=null;
+    clearSelection();
     if(resetFilters){search.reset();params={};state='';offset=0;}
-    try{await Promise.all([load(offset,text),updated()]);}
+    try{await Promise.all([box.open&&load(offset,text),updated(),songs.refresh(text)]);}
     catch{
       if(!account)return;
       const warning=text+'，列表刷新失败，请重新加载。';
@@ -613,6 +598,7 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
     }
     el('batch-heading').textContent=trash?'移入回收站':restore?'从回收站恢复':deleting?'永久删除曲谱':editing?'批量编辑':publish?'批量上架':'批量下架';
     el('batch-fields').hidden=!editing;
+    el('batch-related').hidden=!relatedEnabled;
     el('batch-summary').textContent=(deleting?'将永久删除 ':'将修改 ')+items.length+' 首 · 查看曲目';
     el('batch-summary').parentElement.open=deleting;
     el('batch-titles').replaceChildren(...items.map(r=>node('div',r.title+' · '+r.author)));
@@ -663,7 +649,7 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
     const deleting=mode==='delete';
     const patch={},items=targets().map(({id,revision,sha})=>deleting?{id,revision,sha}:{id,revision});
     if(mode==='edit'){
-      for(const k of ['author','source','instrument','difficulty','tags']){
+      for(const k of ['author','source','instrument','difficulty','tags','addSearchTags','removeSearchTags']){
         const v=batch.elements[k].value.trim();
         if(v)patch[k]=k==='difficulty'?Number(v):v;
       }
@@ -681,7 +667,8 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
         await request('catalog-batch',{account,items,patch,confirmed});
       if(session!==epoch)return;
       el('batch-box').close();
-      await saved((deleting?'已永久删除 ':'已更新 ')+changed+' 首曲谱');
+      const onlyRelated=mode==='edit'&&Object.keys(patch).every(k=>k==='addSearchTags'||k==='removeSearchTags');
+      await saved(onlyRelated?'已更新 '+changed+' 首歌曲的关联标签':(deleting?'已永久删除 ':'已更新 ')+changed+' 首曲谱');
     }catch(e){if(session===epoch)error(batch,e.message);}
   });
   form.onsubmit=run(async()=>{
@@ -694,6 +681,7 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
         !confirm('确认改为自动评级？以后算法升级将自动更新当前难度。'))return;
     }
     for(const k of ['title','author','source','tags','instrument','version','arranger','transcriber'])data[k]=fields.namedItem(k).value.trim();
+    if(current)data.workId=current.work.id;
     if(active&&!current?.active){
       if(!confirm('已确认《'+data.title+'》的公开传播及下载授权，立即上架？'))return;
       data.confirmed=true;
@@ -709,18 +697,18 @@ export function catalogAdmin({request,button,open,run,saveFile,updated,preview})
       }
       if(session!==epoch)return;
       el('entry-box').close();
-      await saved(creating?'已新增曲谱':'已保存修改',creating);
+      await saved(creating?'已新增曲谱':'已保存本版曲谱',creating);
     }catch(e){if(session===epoch)error(form,e.message);}
   });
   function clear(){
     stopPoll();stopTracking();job=null;jobBox.hidden=true;totalMatches=0;ratingStatus=null;progress.hidden=true;
-    suspended=false;epoch++;generation++;current=sourceRequest=null;
+    suspended=false;epoch++;generation++;current=null;
     clearTimeout(timer);clearImport();profiles.clear();
-    clearSelection();page=[];params={};sourceKey='';
+    clearSelection();page=[];params={};
     rows.replaceChildren();nav.replaceChildren();el('batch-titles').replaceChildren();
     message();error(batch);error(form);
     form.reset();search.reset();batch.reset();
-    for(const id of ['picks-box','batch-box','entry-box','catalog-box'])el(id).close();
+    for(const id of ['artist-box','picks-box','batch-box','entry-box','catalog-box'])el(id).close();
   }
   return {render};
 }

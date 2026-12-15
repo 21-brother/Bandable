@@ -7,9 +7,9 @@ const config=JSON.parse(readFileSync(new URL('../worker/wrangler.json',import.me
 const {FRONTEND_ORIGIN:site,BACKEND_ORIGIN:publicApi,LAN_BACKEND_ORIGIN:lanApi}=config.vars;
 assert.equal(config.name,'riffroom');
 assert.equal(site,'https://bandable.example.com');
-assert.equal(new URL(publicApi).protocol,'https:');
-assert.equal(new URL(lanApi).protocol,'https:');
-assert.notEqual(lanApi,publicApi);
+assert.equal(publicApi,'https://bandable-api.example.com:16666');
+assert.equal(lanApi,'https://bandable-lan.example.com:16666');
+assert(config.routes.some(route=>route.pattern===new URL(site).hostname+'/*'));
 const endpoints=[['/',publicApi],['/lan',lanApi]];
 const read=async path=>{
   const res=await fetch(site+path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});
@@ -23,7 +23,9 @@ async function verify(){
   await Promise.all(endpoints.map(async ([page,base])=>{
     const html=await read(page);
     assert.match(html.headers.get('content-type')||'',/text\/html/);
-    assert.match(await html.text(),/id="entry-name"/);
+    const pageText=await html.text();
+    assert.match(pageText,/id="entry-name"/);
+    assert.match(pageText,/<title>乐队有谱 · Bandable<\/title>/);
     const cfg=await (await read('/api/config'+(page==='/'?'':'?backend=lan'))).json();
     assert.equal(cfg.apiBase,base+'/api/v1');
     assert.equal(cfg.mode,'direct');
@@ -37,16 +39,21 @@ const dest=new URL('../dist/deploy/worker/',import.meta.url);
 const readBuild=file=>readFileSync(fileURLToPath(new URL(file,dest)));
 const files=readdirSync(fileURLToPath(new URL('public/',dest)),{recursive:true});
 for(const file of files)assert(!/(^|[\\/])(scores|seed|storage|work)([\\/]|$)|[.](riffpack|gtp|gp[345x]?|mxl|musicxml|pdf|sqlite|db|fpk|wav|ogg|webm)$/i.test(file),'Unexpected data in Worker assets: '+file);
-for(const name of ['harmony.js','chords.js','annotations.js','catalog.js','catalog.css','works.js','work-editor.js','works.css','personal.js','collections.js','submissions.js','support.js','room.js','workspace.js','app.js','hub.js']){
+for(const name of ['harmony.js','harmony-features.js','harmony-refine.js','harmony-weights.js','harmony-bass.js','chords.js','annotations.js','catalog.js','catalog.css','artist-aliases.js','artist-scan.js','works.js','work-editor.js','works.css','personal.js','markers.js','markers.css','collections.js','submissions.js','support.js','room.js','workspace.js','app.js','hub.js']){
   assert(files.includes(name));
   assert(readBuild('public/'+name).equals(readFileSync(new URL('../web/'+name,import.meta.url))));
 }
+assert(readBuild('public/search-text.mjs').equals(readFileSync(new URL('../search-text.mjs',import.meta.url))));
 assert(readBuild('public/gtp.mjs').equals(readFileSync(new URL('../gtp.mjs',import.meta.url))));
 assert(readBuild('public/grade.mjs').equals(readFileSync(new URL('../grade.mjs',import.meta.url))));
 const release=JSON.parse(readBuild('wrangler.json'));
+const builtHtml=readBuild('public/index.html').toString();
+assert.match(builtHtml,/<title>乐队有谱 · Bandable<\/title>/);
+assert(!/RiffRoom/i.test(builtHtml));
+assert(builtHtml.includes('name="bandable-version"'));
 if(process.env.CNB_EVENT==='tag_push'){
   assert.equal(JSON.parse(readBuild('public/release.json')).tag,releaseTag(process.env));
-  assert(readBuild('public/index.html').includes('name="riffroom-version" content="'+releaseTag(process.env).slice(1)+'"'));
+  assert(readBuild('public/index.html').includes('name="bandable-version" content="'+releaseTag(process.env).slice(1)+'"'));
 }
 assert.equal(release.name,config.name);
 assert.deepEqual(release.vars,config.vars);

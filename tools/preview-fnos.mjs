@@ -1,5 +1,6 @@
 // Loopback-only dev adapter. Nothing here is packaged in Workers or the FPK.
 import {request} from 'node:https';
+import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {pipeline} from 'node:stream';
 export function previewAPI(req,res,port,config){
   const expected='http://127.0.0.1:'+port;
@@ -25,6 +26,54 @@ export function previewAPI(req,res,port,config){
     const type=up.headers['content-type']||'';
     if(!/^(application\/(json|octet-stream)|audio\/)/i.test(type)){
       up.resume();return error(502,'飞牛未返回预期格式，请检查内网反代');
+    }
+    const review=req.headers['x-artist-review'];
+    // Local review receipts contain catalog metadata only, never session headers.
+    if(up.statusCode===200&&['/api/v1/hub/catalog-admin','/api/v1/hub/catalog-aliases'].includes(req.url)
+        &&/^audit-(?:snapshot|readback|plan|preview|saved|checked)-[0-9]{1,6}$/.test(review)){
+      const chunks=[];
+      up.on('error',()=>error(502,'无法读取核对结果'));
+      up.on('data',chunk=>chunks.push(chunk));
+      up.on('end',()=>{
+        try{
+          const data=JSON.parse(Buffer.concat(chunks));
+          const dir=new URL('../work/artist-audit/',import.meta.url);
+          mkdirSync(dir,{recursive:true});
+          if(req.url.endsWith('catalog-admin')){
+            const rows=data.items.map(({id,sha,title,author,revision,state,active,version,arranger,transcriber,work})=>
+              ({id,sha,title,author,revision,state,active,version,arranger,transcriber,work}));
+            writeFileSync(new URL(review+'.json',dir),JSON.stringify({total:data.total,stats:data.stats,rows}));
+            data.items=rows;
+          }else{
+            const {token,...receipt}=data;
+            writeFileSync(new URL(review+'.json',dir),JSON.stringify(receipt));
+            if(review==='audit-plan-0')data.plan=JSON.parse(readFileSync(new URL('plan.json',dir),'utf8'));
+          }
+          res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});
+          res.end(JSON.stringify(data));
+        }catch{error(500,'无法保存核对记录或读取计划');}
+      });
+      return;
+    }
+    if(req.url==='/api/v1/hub/catalog-aliases'&&up.statusCode===200&&['scan','load'].includes(review)){
+      const chunks=[];
+      up.on('error',()=>error(502,'读取扫描结果失败'));
+      up.on('data',chunk=>chunks.push(chunk));
+      up.on('end',()=>{
+        try{
+          const {artists,works,groups,mixed}=JSON.parse(Buffer.concat(chunks));
+          if(!Array.isArray(groups)||!Array.isArray(mixed))return error(400,'仅支持艺人候选扫描');
+          const data={artists,works,groups,mixed};
+          const dir=new URL('../work/',import.meta.url);
+          if(review==='scan'){
+            mkdirSync(dir,{recursive:true});
+            writeFileSync(new URL('artist-candidates.json',dir),JSON.stringify(data));
+          }else data.review=JSON.parse(readFileSync(new URL('artist-advice.json',dir),'utf8'));
+          res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});
+          res.end(JSON.stringify(data));
+        }catch{error(500,'未找到本地建议或无法读写核对文件');}
+      });
+      return;
     }
     const cookie=up.headers['set-cookie']?.find(s=>s.startsWith('riff_session='));
     if(cookie)res.setHeader('Set-Cookie',cookie.replace(/^riff_session=/,'rr_test_fnos=').replace(/Max-Age=\d+/,s=>s==='Max-Age=0'?s:'Max-Age=3600'));

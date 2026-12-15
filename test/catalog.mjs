@@ -1,3 +1,4 @@
+import {changeFeature} from '../web/featured.js';
 import './catalog-import.mjs';
 import {gtpFixture} from './gtp-fixture.mjs';
 import {toPackage,verifyImport} from '../web/import-library.js';
@@ -78,6 +79,17 @@ try{
   await call('A','catalog-feature',pick,409);
   assert.deepEqual((await featured()).map(x=>x.id),chosen.map(x=>x.id));
   assert((await featured()).every(x=>!('source' in x)));
+  {
+    const request=(path,data)=>call('A',path,data);
+    const target=publicList.items[3];
+    const before=await featured();
+    await assert.rejects(changeFeature(request,()=>null,target,false,false),/权限/);
+    await changeFeature(request,()=>admin,target,false,false);
+    assert.deepEqual((await featured()).map(r=>r.id),[target.id,...before.map(r=>r.id)]);
+    await assert.rejects(changeFeature(request,()=>admin,target,false,false),/精选已变化/);
+    await changeFeature(request,()=>admin,target,false,true);
+    assert.deepEqual(await featured(),before);
+  }
   await call('A','catalog-feature',{...pick,items:[],featureKey:await featureKey()});
   assert.deepEqual(await featured(),[]);
   for(const song of publicList.items){
@@ -109,7 +121,7 @@ try{
   const published=await call('A','catalog-edit',edit);
   await call('A','catalog-edit',edit,409);
   assert.equal((await call('anon','catalog',{q:'指弹'})).items[0].id,id);
-  for(const q of ['小','夜曲','xiaoyequ','xyq','小夜 双人','s r z','指弹']){
+  for(const q of ['小','夜曲','xiaoyequ','xyq','小夜 双人','#指弹','指弹']){
     assert((await call('anon','catalog',{q})).items.some(x=>x.id===id),q);
   }
   assert.equal((await call('anon','catalog',{tag:'指弹',ids:[id]})).total,1);
@@ -181,6 +193,33 @@ try{
     const second={...extra,sections:[{start:0,name:'主歌'}]};
     await call('B','extra-save',{...ref,extra:second});
     await call('B','extra-save',{...ref,extra,publication},409);
+    // Upgrade a real playlist whose old snapshot is still used by the community.
+    // Its owner's newer private data and the band's copy must also survive.
+    const legacyList={account,local:'legacy',name:'旧歌单',songs:[id]};
+    await call('B','publish',legacyList);
+    const legacyId=(await call('B','home')).lists.find(l=>l.local==='legacy').id;
+    const team=await call('B','create',{name:'迁移测试'});
+    await call('B','add',{band:team.id,id,sha256});
+    hub.close();
+    const legacy=new DatabaseSync(file);
+    legacy.prepare('INSERT INTO extra_links SELECT ?,?,?,digest FROM edition_posts WHERE id=?')
+      .run('list:'+legacyId,id,sha256,post.id);
+    legacy.prepare("INSERT INTO extra_links SELECT 'list:old',?,?,digest FROM extra_links WHERE scope=? AND song=?")
+      .run(id,sha256,'user:'+account,sha256);
+    assert.equal(legacy.prepare("SELECT count(*) n FROM extra_links WHERE scope GLOB 'list:*'").get().n,2);
+    legacy.close();
+    hub=createHub(file,'',{RIFFROOM_ADMIN_IDS:admin});
+    const migrated=new DatabaseSync(file,{readOnly:true});
+    assert.equal(migrated.prepare("SELECT count(*) n FROM extra_links WHERE scope GLOB 'list:*'").get().n,0);
+    migrated.close();
+    const publicItem=(await call('anon','public-list',{id:legacyId})).songs[0];
+    assert.equal(publicItem.id,id);
+    assert(!('reviewed' in publicItem));
+    assert.deepEqual(await call('anon','extra',{id,list:legacyId,sha256}),{extra:null,editable:false,digest:null});
+    assert.equal((await call('B','extra',ref)).extra.sections[0].name,'主歌');
+    assert.equal((await call('B','extra',{id,band:team.id,sha256})).extra.sections[0].name,'主歌');
+    await call('B','unpublish',{id:legacyId});
+    await call('B','remove',{id,band:team.id});
     const shared=await call('anon','edition-read',{...target,sha256});
     assert.equal(shared.extra.sections[0].name,'前奏');
     await call('anon','edition-read',{...target,sha256:'e'.repeat(64)},404);
@@ -249,7 +288,7 @@ try{
   await call('C','file',asset,404);
   const second=(await call('C','home')).me.id;
   await call('C','cloud-save',{account:second,id:asset.id},400);
-  const publish={name:'歌单',local:'abc',songs:[id,asset.id]};
+  const publish={name:'《歌·单》',local:'abc',songs:[id,asset.id]};
   const proof={...draft,account,rights:'original',evidence:'原创作品授权给平台展示及下载',confirmed:true};
   const submit=(user='B',d=proof,status=200)=>call(user,'submit-score',d,status,privateRaw);
   await call('B','publish',publish,403);
@@ -289,6 +328,9 @@ try{
   await call('B','publish',publish);
   const browseLists=await call('anon','public-lists',{q:'歌单'});
   assert.equal(browseLists.total,1);
+  assert.equal(browseLists.items[0].name,'《歌·单》');
+  assert.equal((await call('anon','public-lists',{q:'歌-单！'})).total,1);
+  assert.equal((await call('anon','public-lists',{q:'！'})).total,0);
   await call('anon','public-lists',{liked:true},401);
   await call('C','like',{id:browseLists.items[0].id,like:true});
   assert.equal((await call('C','public-lists',{liked:true})).items[0].stars,1);
@@ -302,7 +344,12 @@ try{
   const summary=(await call('anon','home',{summary:true})).lists[0];
   assert.equal(summary.count,2);
   assert(!('songs' in summary));
-  assert.equal((await call('anon','public-list',{id:list.id})).songs[1].id,asset.id);
+  const playlistSongs=async()=>(await call('anon','public-list',{id:list.id})).songs.map(s=>s.id);
+  assert.deepEqual(await playlistSongs(),[id,asset.id]);
+  await call('B','publish',{...publish,songs:[asset.id,id],extras:{[id]:published.sha}});
+  assert.deepEqual(await playlistSongs(),[asset.id,id]);
+  await call('B','publish',publish);
+  assert.deepEqual(await playlistSongs(),[id,asset.id]);
   await call('C','feedback',{kind:'score',target:score,body:'请再次核实来源'});
   await call('C','feedback',{kind:'score',target:score,body:'请再次核实来源'},409);
   const audit=(await call('A','admin',{kind:'score',q:score})).items[0];
@@ -324,7 +371,7 @@ try{
   assert.deepEqual(await call('device','file',asset),privateRaw);
   assert.equal((await call('A','catalog-edit',{...published,active:false})).state,'unlisted');
   await call('anon','file',{id},404);
-  assert.equal((await call('B','home')).bands[0].songs[0].unavailable,true);
+  assert.equal((await call('B','home')).bands.find(b=>b.id===band).songs[0].unavailable,true);
   assert.equal((await call('B','cloud',{account})).items.length,2);
   assert.deepEqual(await call('B','file',{id}),raw);
   await call('C','file',{id},404);
@@ -354,7 +401,11 @@ try{
   assert.equal(manual.added,1);
   assert.equal(manual.skipped,1);
   assert.equal(manual.published,0);
-  const missing=await call('A','catalog-admin',{state:'missing',format:'xml',source:'手动',stats:true,difficulty:0});
+  const globalCounts=(await call('A','catalog-admin',{stats:true})).stats;
+  const missing=await call('A','catalog-admin',{missing:true,format:'xml',source:'手动',stats:true,difficulty:0});
+  assert.equal(missing.stats.missingInState,1);
+  assert.equal(missing.stats.total,missing.total);
+  assert.equal((await call('A','catalog-admin',{state:'missing'})).total,globalCounts.missing);
   assert.equal(missing.total,1);
   assert.equal(missing.stats.live+missing.stats.draft+missing.stats.unlisted+missing.stats.trash,missing.stats.total);
   assert(missing.stats.missing>=1);
@@ -365,7 +416,7 @@ try{
   for(const [state,match] of [['draft',pending],['unlisted',preserved]]){
     const subset=await call('A','catalog-admin',{ids:[pending.id,preserved.id],state});
     assert.deepEqual(subset.items.map(x=>x.id),[match.id]);
-    assert.equal((await call('A','catalog-admin',{state})).total,missing.stats[state]);
+    assert.equal((await call('A','catalog-admin',{state})).total,globalCounts[state]);
   }
   const refs=[preserved,pending].map(({id,revision})=>({id,revision}));
   const group={account:admin,items:refs,patch:{active:true},confirmed:true};
@@ -381,12 +432,13 @@ try{
   const source='PRIVATE-vault-127';
   const patch={active:true,author:'独立作者',source,instrument:'木吉他',difficulty:4,tags:'示范A，示范a、摇滚'};
   assert.equal((await call('A','catalog-batch',{...group,patch})).changed,2);
-  const found=await call('A','catalog-admin',{source:'private-vault',state:'live',genre:'木吉他',difficulty:4,sort:'hard',q:'示范A'});
+  assert.equal((await call('anon','catalog',{q:'示范A'})).total,0);
+  const found=await call('A','catalog-admin',{source:'private-vault',state:'live',genre:'木吉他',difficulty:4,sort:'hard',q:'#示范A'});
   assert.equal(found.total,2);
   assert(found.items.every(r=>r.source===source&&r.tags.endsWith('示范A,摇滚')));
   assert.equal((await call('anon','catalog',{q:source})).total,0);
   for(const who of ['anon','C','A']){
-    const visible=await call(who,'catalog',{stats:true,source:'not-present',state:'draft',q:'示范A'});
+    const visible=await call(who,'catalog',{stats:true,source:'not-present',state:'draft',q:'#示范A'});
     assert.equal(visible.total,2);
     assert(!visible.stats&&visible.items.every(r=>!('source' in r)));
   }
@@ -396,7 +448,7 @@ try{
   const fresh=found.items.map(({id,revision})=>({id,revision}));
   assert.equal((await call('A','catalog-batch',{...group,items:fresh,patch:{active:false}})).changed,2);
   assert.deepEqual(await featured(),[]);
-  assert.equal((await call('anon','catalog',{q:'示范A'})).total,0);
+  assert.equal((await call('anon','catalog',{q:'#示范A'})).total,0);
   const getRef=async id=>{
     const {items:[row]}=await call('A','catalog-admin',{ids:[id]});
     return row&&{id:row.id,revision:row.revision,sha:row.sha};

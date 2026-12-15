@@ -60,10 +60,6 @@ nav button[aria-pressed=true]::after{background:var(--brand);height:3px;border-r
 #heading{font-size:1.32rem;letter-spacing:.01em}
 #item-count{color:var(--muted);font-size:.8rem;font-variant-numeric:tabular-nums}
 #library .bar{margin-bottom:18px;gap:14px}
-#library .filters{display:flex;margin:0 0 0 8px;gap:2px;flex-wrap:nowrap}
-#library .filters button{white-space:nowrap;color:var(--muted);background:transparent;font-size:.87rem;font-weight:500;padding-inline:14px;min-height:33px;border-radius:9px}
-#library .filters button:hover{background:var(--soft)}
-#library .filters [aria-pressed=true]{color:var(--deep);background:var(--wash);font-weight:650}
 #library .search{background:#f5f7fb;border:1px solid transparent;border-radius:9px;gap:8px;color:#7e889e;width:clamp(200px,22vw,286px);padding-inline:12px}
 #library .search:focus-within{background:white;outline:0;border-color:#899aff;box-shadow:0 0 0 3px var(--wash)}
 .search input{height:37px;min-width:0;font-size:.87rem;color:var(--ink)}
@@ -251,8 +247,6 @@ dialog :is(.room-actions,.url-actions,.edit-actions) button{font-size:.87rem}
  .room-source{margin:12px 0 17px;padding:12px}
 }
 @media(max-width:1050px){
- #library .filters{margin-left:0}
- #library .filters button{padding-inline:10px}
  #library .catalog{padding:18px 18px 2px}
  #feature .copy{min-height:220px}
 }
@@ -262,7 +256,6 @@ dialog :is(.room-actions,.url-actions,.edit-actions) button{font-size:.87rem}
  #library .catalog .search{width:217px}
  #library .row>span:nth-child(3),#library .row>span:nth-child(4){display:none}
  #library .row{padding-inline:8px}
- #library .filters{order:3;flex-basis:100%}
  #feature .copy{background:linear-gradient(90deg,#0f1b48bb,transparent 70%)}
 }
 @media(max-width:760px){
@@ -290,8 +283,6 @@ dialog :is(.room-actions,.url-actions,.edit-actions) button{font-size:.87rem}
  #library .catalog{margin-top:15px;padding:15px 12px 2px;border-radius:14px}
  #heading{font-size:1.12rem}
  #library .catalog .search{width:100%;order:2}
- #library .filters button{padding-inline:13px}
- #library .filters{justify-content:flex-start}
  .search::after{display:none}
  #library .bar{gap:9px;margin:0 0 10px}
  #library .row{padding-inline:1px;gap:5px}
@@ -331,7 +322,6 @@ dialog :is(.room-actions,.url-actions,.edit-actions) button{font-size:.87rem}
 @media(max-width:480px){
  #library,.wrap.top{width:94%}
  #item-count{font-size:.72rem}
- #library .filters button{flex:1}
  #feature .copy{padding-inline:18px}
  #room-box #room-instruction{font-size:.77rem}
  #reader .deck{column-gap:2px}
@@ -340,7 +330,6 @@ dialog :is(.room-actions,.url-actions,.edit-actions) button{font-size:.87rem}
  #open,#rooms{padding-inline:7px}
  body:has(#reader[hidden]) #rooms span{display:none}
  #library .toolbar button{width:27px}
- #library .filters button{padding:0 7px}
  #reader .deck #fold{padding-inline:3px}
  #room-box #roster-title{font-size:.87rem}
  #check-open{padding-inline:7px;font-size:.79rem}

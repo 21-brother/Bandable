@@ -69,6 +69,37 @@ try{
   await call('catalog-bulk',{op:'select',account,filters},403,false);
   await bulk('select',{account:other,filters},409);
   await bulk('select',{filters:{typo:'木吉他'}},400);
+  // Place one incomplete and one complete score in each publication state.
+  await call('catalog-admin',{missing:'true'},400);
+  db.exec(`UPDATE catalog SET tags='' WHERE id IN ('t1','t3','t5','t7');
+    UPDATE catalog SET active=1 WHERE id IN ('t1','t2');
+    UPDATE catalog_detail SET ever_live=1 WHERE song IN ('t5','t6');
+    UPDATE catalog_detail SET trashed=1 WHERE song IN ('t7','t8');`);
+  const ids=Array.from({length:8},(_,i)=>'t'+(i+1));
+  for(const [state,first] of [['live','t1'],['draft','t3'],['unlisted','t5'],['trash','t7']]){
+    const query={...filters,state,ids,stats:true};
+    const full=await call('catalog-admin',query);
+    assert.equal(full.stats.missingInState,1);
+    assert.equal(full.total,2);
+    const result=await call('catalog-admin',{...query,missing:true});
+    assert.deepEqual(result.items.map(s=>s.id),[first]);
+    assert.equal(result.total,1);
+    assert.equal(result.stats.total,4);
+    for(const key of ['live','draft','unlisted','trash'])assert.equal(result.stats[key],1);
+  }
+  const missingOnly=await call('catalog-admin',{missing:true,stats:true,limit:2});
+  assert.equal(missingOnly.stats.missingInState,4);
+  assert.equal(missingOnly.total,4);
+  assert.equal(missingOnly.items.length,2);
+  const selectedDraft=await select({...filters,missing:true},1);
+  assert.equal(selectedDraft.total,1);
+  assert.equal(selectedDraft.trash,0);
+  assert.equal(selectedDraft.live,0);
+  const selectedTrash=await select({...filters,state:'trash',missing:true},1);
+  assert.equal(selectedTrash.trash,1);
+  db.exec(`UPDATE catalog SET active=0,tags='摇滚' WHERE id IN ('t1','t2','t3','t5','t7');
+    UPDATE catalog_detail SET ever_live=0,trashed=0 WHERE song IN ('t1','t2','t5','t6','t7','t8');
+    DELETE FROM catalog_dirty;`);
   for(const limit of [20,100,300]){
     const r=await call('catalog-admin',{...filters,limit,stats:true});
     assert.equal(r.items.length,limit);

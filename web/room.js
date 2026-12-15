@@ -1,3 +1,4 @@
+import {localScoreFilter} from '../search-text.mjs';
 import {rehearsalStatus,rehearsalPlan} from './jam-status.js';
 import {apiFetch,lanEntry} from './api.js';
 import {overdub} from './overdub.js';
@@ -319,7 +320,7 @@ export function createRehearsal(app) {
     sets.value=session.playlist;
     el('room-search').hidden=!!group;
     const q=session.term||'';
-    const local=session.offset?[]:app.personal().filter(x=>[x.title,x.author,x.ext].some(v=>v?.toLowerCase().includes(q)));
+    const local=session.offset?[]:app.personal().filter(localScoreFilter(q));
     const visible=[selected,session.picked,...(session.matches||[]),...local];
     if(!q&&!session.offset)visible.unshift(session.previous);
     songs=group?.songs??[...new Map(visible.filter(x=>x&&x.ext!=='pdf').map(x=>[x.id,x])).values()];

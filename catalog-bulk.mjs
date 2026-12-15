@@ -17,7 +17,7 @@ export function createCatalogBulk({db,one,all,check,fail,key,query,ratings,batch
     if(old?.job?.running)fail(409,'已有批量任务正在处理');
     if(!old&&sessions.size>=16)fail(429,'当前批量选择过多，请稍后重试');
     const filters=data.filters??{};
-    const allowed=['state','q','genre','tag','source','format','rating','difficulty','sort'];
+    const allowed=['state','missing','q','genre','tag','source','format','rating','difficulty','sort'];
     check(typeof filters==='object'&&!Array.isArray(filters)&&Object.keys(filters).every(k=>allowed.includes(k)),'筛选条件无效');
     const ids=data.items;
     if(ids!==undefined){

@@ -1,3 +1,4 @@
+import {changeFeature} from '../web/featured.js';
 import {DatabaseSync} from 'node:sqlite';
 import {buildLibrary} from '../tools/build-library.mjs';
 import assert from 'node:assert/strict';
@@ -277,6 +278,12 @@ try{
   await pin(list,true,409);
   assert.equal((await call('guest','home',{summary:true})).lists[0].id,list.id);
   assert((await call('guest','public-lists')).items[0].pin);
+  const toggle=(item,remove)=>changeFeature((path,data)=>call('A',path,data),()=>admin,item,true,remove);
+  const pinned=(await call('guest','public-lists')).items.find(r=>r.id===list.id);
+  await toggle(pinned,true);
+  await assert.rejects(toggle(pinned,true),/歌单已变化/);
+  const unpinned=(await call('guest','public-lists')).items.find(r=>r.id===list.id);
+  await toggle(unpinned,false);
   await pin((await lists('pinned'))[0],false);
   await pin(list,true);
   await call('B','publish',{name:list.name,local:'pin-test',songs:['coast']});

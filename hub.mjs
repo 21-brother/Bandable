@@ -1,3 +1,4 @@
+import {searchKey} from './search-text.mjs';
 import {createBulletins} from './bulletins.mjs';
 import {createPlectrums} from './plectrums.mjs';
 import {createEditions} from './editions.mjs';
@@ -40,6 +41,7 @@ async function read(req,max) {
 export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)){
   if(file!==':memory:') mkdirSync(dirname(file),{recursive:true});
   const db=new DatabaseSync(file);
+  db.function('search_key',{deterministic:true},searchKey);
   db.exec(`
     PRAGMA journal_mode=WAL;
     PRAGMA foreign_keys=ON;
@@ -76,7 +78,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
   db.exec(`CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY,at INTEGER,actor TEXT,action TEXT,status INTEGER,target TEXT);
     CREATE INDEX IF NOT EXISTS event_time ON events(at);`);
   const log=db.prepare('INSERT INTO events(at,actor,action,status,target) VALUES(?,?,?,?,?)');
-  const sensitive=new Set(['startup-publish','startup-withdraw','release-publish','release-withdraw','system-send','pick-grant','pick-download','edition-publish','edition-withdraw','edition-vote','marker-save','marker-delete','room-policy','signup-policy','signup-generate','signup-revoke','list-pin','account-update','quota-update','organize','cloud-save','register','login','logout','password','upload','cloud-remove','publish','unpublish','submit-score','judge-score','withdraw-score','catalog-regrade','catalog-accept-ratings','catalog-feature','catalog-work','catalog-credits','catalog-delete','catalog-batch','catalog-bulk','catalog-edit','catalog-import','catalog-create','moderate','stem','stem-delete','remove','dissolve','transfer','extra-save','review-file']);
+  const sensitive=new Set(['startup-publish','startup-withdraw','release-publish','release-withdraw','system-send','pick-grant','pick-download','edition-publish','edition-withdraw','edition-vote','marker-save','marker-delete','room-policy','signup-policy','signup-generate','signup-revoke','list-pin','account-update','quota-update','organize','cloud-save','register','login','logout','password','upload','cloud-remove','publish','unpublish','submit-score','judge-score','withdraw-score','catalog-regrade','catalog-accept-ratings','catalog-feature','catalog-work','catalog-aliases','catalog-credits','catalog-delete','catalog-batch','catalog-bulk','catalog-edit','catalog-import','catalog-create','moderate','stem','stem-delete','remove','dissolve','transfer','extra-save','review-file']);
   async function passwordDigest(password,salt){
     if(deriving>=4)fail(503,'登录繁忙，请稍后重试');
     deriving++;
@@ -106,18 +108,24 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
   let roomPolicy=one('SELECT enabled,version FROM room_policy WHERE id=1');
   let nextPurge=0,uploads=0,deriving=0;
   // Resolve each collection in one query, even when a public playlist has 100 scores.
-  const collectionQuery=(source,ref,order)=>db.prepare(`
-    SELECT c.*,x.song,${source==='scores'?'x.added':'NULL'} AS added,a.title AS assetTitle,
-      a.ext AS assetExt,r.level AS assetLevel,e.digest AS reviewed
-    FROM ${source} x
+  // Public playlists are ordered score references. Legacy asset IDs resolve to
+  // published catalog entries without ever looking up a review or its author.
+  const listSongs=db.prepare(`SELECT c.*,x.song,a.ext AS assetExt FROM entries x
     LEFT JOIN score_assets a ON x.song=a.id
-    LEFT JOIN catalog c ON x.song=c.id ${source==='entries'?'OR c.sha=a.sha':''}
+    LEFT JOIN catalog c ON x.song=c.id OR c.sha=a.sha
+    WHERE x.list=? ORDER BY x.pos`);
+  function publicSong({song,assetExt,...item}){
+    if(!item.id||!item.active)return {id:song,ext:item.ext||assetExt||'gp',
+      title:item.id?'曲谱已下架':'曲谱未上架',unavailable:true};
+    return {...library.meta(item),id:song,catalogId:item.id};
+  }
+  const bandSongs=db.prepare(`SELECT c.*,x.song,x.added,a.title AS assetTitle,
+      a.ext AS assetExt,r.level AS assetLevel,e.digest AS reviewed
+    FROM scores x LEFT JOIN score_assets a ON x.song=a.id
+    LEFT JOIN catalog c ON x.song=c.id
     LEFT JOIN ratings r ON r.asset=a.id
     LEFT JOIN extra_links e ON e.song=x.song AND e.scope=?
-    WHERE x.${ref}=? ORDER BY ${order}`);
-  const publicSong=row=>row.id?{...song(row),id:row.song,catalogId:row.id}:{id:row.song,ext:row.assetExt||'gp',title:'曲谱未上架',unavailable:true};
-  const listSongs=collectionQuery('entries','list','x.pos');
-  const bandSongs=collectionQuery('scores','band','x.rowid DESC');
+    WHERE x.band=? ORDER BY x.rowid DESC`);
   function song({song:id,added,assetTitle:title,assetExt:ext,assetLevel:difficulty,reviewed,...item}) {
     if(item.id&&!item.active||!item.id&&!title)return {id,title:'曲谱已下架',unavailable:true,ext:item.ext||ext||'gp'};
     return {...(item.id?library.meta(item):{id,title,ext,difficulty}),reviewed:!!reviewed};
@@ -131,6 +139,11 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
   function cleanExtras(){
     run('DELETE FROM extra_data WHERE NOT EXISTS(SELECT 1 FROM extra_links l WHERE l.digest=extra_data.digest) AND NOT EXISTS(SELECT 1 FROM edition_posts p WHERE p.digest=extra_data.digest)');
   }
+  // Idempotent upgrade, including withdrawn playlists. Keep any payload still
+  // referenced by a private review, a band or an explicit community publication.
+  transaction(()=>{
+    if(run("DELETE FROM extra_links WHERE scope GLOB 'list:*'").changes)cleanExtras();
+  });
   function cleanup(owner){
     const removed=all(`DELETE FROM score_assets WHERE owner=? AND pending<?
       AND NOT EXISTS(SELECT 1 FROM entries WHERE song=score_assets.id)
@@ -142,13 +155,12 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
   function limitScope(scope){
     check(one('SELECT COALESCE(SUM(size),0) AS n FROM extra_links JOIN extra_data USING(digest) WHERE scope=?',scope).n<=64*1024*1024,'当前精校数据超过 64 MB');
   }
-  // Explicit publication keeps a reference to the approved data. Editing a
-  // private annotation cannot transparently change what other people see.
-  function share(uid,scope,id,sha){
+  // Adding a score to a band takes a snapshot independent of later personal edits.
+  function shareWithBand(uid,band,id,sha){
     if(!sha)return;
     checkSource(id,sha);
     run('INSERT INTO extra_links SELECT ?,?,?,digest FROM extra_links WHERE scope=? AND song=?',
-        scope,id,sha,'user:'+uid,sha);
+        'band:'+band,id,sha,'user:'+uid,sha);
   }
   const recentOpens=new Map();
   const handler=async (req,res,path)=>{
@@ -188,13 +200,13 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
       }
       let raw;
       try{
-        raw=await read(req,action==='catalog-import'?17*1024*1024:action==='upload'||action==='submit-score'||action==='catalog-create'?12*1024*1024:action==='stem'?16*1024*1024:action==='extra-save'?maxExtra+8192:action==='organize'?512*1024:action==='catalog-bulk'?128*1024:32768);
+        raw=await read(req,action==='catalog-import'?17*1024*1024:action==='upload'||action==='submit-score'||action==='catalog-create'?12*1024*1024:action==='stem'?16*1024*1024:action==='extra-save'?maxExtra+8192:action==='organize'?512*1024:action==='catalog-bulk'||action==='catalog-aliases'?128*1024:32768);
       }finally{if(binary)uploads--;}
       const data=binary?JSON.parse(decodeURIComponent(req.headers['x-score']||'{}')):JSON.parse(raw.toString()||'{}');
       const now=Date.now();
       check(data&&typeof data==='object'&&!Array.isArray(data));
       if(user?.id!==session()?.id)fail(401,'会话已变化，请重新登录');
-      if((['catalog-import','catalog-delete'].includes(action)&&data.preview===true)||(action==='catalog-bulk'&&['select','status'].includes(data.op)))commit=false;
+      if((action==='catalog-aliases'&&['list','preview','scan','batchPreview','splitPreview','mixedWorks'].includes(data.op))||(['catalog-import','catalog-delete'].includes(action)&&data.preview===true)||(action==='catalog-bulk'&&['select','status'].includes(data.op)))commit=false;
       const reference=data.id??data.target??data.band;
       if(typeof reference==='string'&&/^[a-zA-Z0-9_.:-]{1,120}$/.test(reference))target=reference;
       if(now>=nextPurge){
@@ -270,7 +282,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
         return json({...await library.edit(action,me,data,raw,now,grading),musicEnabled:music.enabled,canDelete:me.role==='super'});
       }
       if(action==='catalog')return json(library.browse(data));
-      if(['catalog-create','catalog-regrade','catalog-accept-ratings','catalog-feature','catalog-work','catalog-credits','catalog-delete','catalog-batch','catalog-bulk','catalog-edit','catalog-import'].includes(action))return json(await library.edit(action,me,data,raw,now,grading));
+      if(['catalog-create','catalog-regrade','catalog-accept-ratings','catalog-feature','catalog-work','catalog-aliases','catalog-credits','catalog-delete','catalog-batch','catalog-bulk','catalog-edit','catalog-import'].includes(action))return json(await library.edit(action,me,data,raw,now,grading));
       if(action==='cloud')return json({...library.cloud(action,uid,data,now),picks:picks.balance(uid)});
       if(['cloud-save','cloud-remove'].includes(action))return json(library.cloud(action,uid,data,now));
       const teamSongs=(band,mine)=>bandSongs.all('band:'+band,band).map(x=>({...song(x),removable:!!mine||x.added===uid}));
@@ -292,22 +304,25 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
           EXISTS(SELECT 1 FROM likes WHERE list=l.id AND uid=?) AS liked
           FROM public_lists l JOIN public_users u ON l.owner=u.id`;
         if(action==='public-lists'){
-          const q=data.q?label(data.q,80).toLowerCase():'',offset=data.offset??0;
+          const q=data.q?searchKey(label(data.q,80)):'',offset=data.offset??0;
           check(Number.isSafeInteger(offset)&&offset>=0);
           if(data.liked&&!uid)fail(401,'请先登录');
-          const where=' WHERE (instr(lower(l.name),?) OR instr(lower(u.name),?))'+(data.liked?' AND EXISTS(SELECT 1 FROM likes WHERE list=l.id AND uid=?)':'');
-          const args=data.liked?[q,q,uid]:[q,q];
+          if(data.q&&!q)return json({total:0,items:[]});
+          const where=' WHERE '+(q?'(instr(search_key(l.name),?) OR instr(search_key(u.name),?))':'1')+
+            (data.liked?' AND EXISTS(SELECT 1 FROM likes WHERE list=l.id AND uid=?)':'');
+          const args=q?[q,q]:[];
+          if(data.liked)args.push(uid);
           const total=one('SELECT count(*) n FROM public_lists l JOIN public_users u ON l.owner=u.id'+where,...args).n;
           return json({total,items:all(sql+where+' ORDER BY '+(data.liked?'':'pin DESC,')+'stars DESC,l.updated DESC,l.id LIMIT 12 OFFSET ?',uid,uid,uid,...args,offset)});
         }
         if(detail){
           const l=one(sql+' WHERE l.id=?',uid,uid,uid,label(data.id,100));
           if(!l)fail(404,'歌单不存在或已下架');
-          return json({...l,songs:listSongs.all('list:'+l.id,l.id).map(publicSong)});
+          return json({...l,songs:listSongs.all(l.id).map(publicSong)});
         }
         const lists=all(sql+' ORDER BY pin DESC,stars DESC,updated DESC LIMIT 60',uid,uid,uid);
         // Previous Workers builds still need inline tracks during a rolling upgrade.
-        if(!data.summary)for(const l of lists)l.songs=listSongs.all('list:'+l.id,l.id).map(publicSong);
+        if(!data.summary)for(const l of lists)l.songs=listSongs.all(l.id).map(publicSong);
         if(me)Object.assign(me,{picks:picks.balance(uid)},one('SELECT p.nick,p.tag,p.ref,u.name AS login FROM users u JOIN public_users p ON p.id=u.id WHERE u.id=?',uid));
         const bands=all('SELECT b.id,b.name,b.owner=? AS mine FROM bands b JOIN members m ON m.band=b.id WHERE m.uid=?',uid,uid);
         for(const b of bands){
@@ -354,11 +369,16 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
         const writing=action==='extra-save',sha=data.sha256;
         check(validHash(sha),'曲谱标识无效');
         let scope,item,editable=false;
-        if(data.list){
+        // Old clients still request a playlist snapshot. Never fall back to
+        // another scope, even for a signed-in viewer or the owner of the list.
+        if(data.list!==undefined){
+          if(writing)fail(403,'公开歌单不保存精校');
           if(!one('SELECT 1 FROM entries JOIN public_lists l ON list=l.id WHERE list=? AND song=?',data.list,id))fail(404,'歌单里没有此谱');
           if(!library.visible(id)&&!one('SELECT 1 FROM score_assets a JOIN catalog c USING(sha) WHERE a.id=? AND c.active=1',id))fail(404,'曲谱未上架');
-          scope='list:'+data.list;item=id;
-        }else if(band){
+          checkSource(id,sha);
+          return json({editable:false,digest:null,extra:null});
+        }
+        if(band){
           const access=one('SELECT b.owner,s.added FROM scores s JOIN bands b ON b.id=s.band JOIN members m ON m.band=b.id WHERE b.id=? AND s.song=? AND m.uid=?',band,id,uid);
           if(!access)fail(403,'无权查看该乐队曲谱');
           scope='band:'+band;item=id;
@@ -368,7 +388,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
           if(data.account!==uid)fail(409,'账号已变化，请重新打开曲谱');
           scope='user:'+uid;item=sha;editable=true;
         }
-        if(data.list || band)checkSource(id,sha);
+        if(band)checkSource(id,sha);
         if(writing){
           if(!editable)fail(403,'无权更改该精校数据');
           const personal=scope==='user:'+uid;
@@ -495,19 +515,15 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
         transaction(()=>{
           run('INSERT INTO lists VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,updated=excluded.updated',list,uid,local,name,now);
           run('DELETE FROM entries WHERE list=?',list);
-          const scope='list:'+list;
-          run('DELETE FROM extra_links WHERE scope=?',scope);
+          // Ignore legacy clients' extras, including on republication.
           ids.forEach((song,i)=>{
             run('INSERT INTO entries VALUES(?,?,?)',list,song,i);
             run('UPDATE score_assets SET pending=0 WHERE id=?',song);
-            share(uid,scope,song,data.extras?.[song]);
           });
-          limitScope(scope);
         });
         cleanup(uid);
       } else if(action==='unpublish'){
         if(!run('DELETE FROM lists WHERE owner=? AND id=?',uid,id).changes) fail(403,'只有发布者可以下架');
-        run('DELETE FROM extra_links WHERE scope=?','list:'+id);
         cleanup(uid);
       } else if(action==='like'){
         check(one('SELECT id FROM public_lists WHERE id=?',id),'歌单已下架');
@@ -531,7 +547,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
           transaction(()=>{
             if(run('INSERT OR IGNORE INTO scores VALUES(?,?,?)',band,id,uid).changes){
               run('UPDATE score_assets SET pending=0 WHERE id=?',id);
-              share(uid,'band:'+band,id,data.sha256);
+              shareWithBand(uid,band,id,data.sha256);
               limitScope('band:'+band);
             }
           });

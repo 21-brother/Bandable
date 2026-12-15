@@ -36,6 +36,14 @@ async function serve(req,res){
   const url=new URL(req.url,origin);
   if(url.origin!==origin || (!lan && !['localhost','127.0.0.1'].includes(url.hostname)))
     return res.writeHead(403).end();
+  if(proxy&&url.pathname==='/work-title.mjs'&&req.method==='GET'){
+    res.writeHead(200,{'content-type':'text/javascript; charset=utf-8','cache-control':'no-store'});
+    return res.end(readFileSync(resolve(root,'work-title.mjs')));
+  }
+  if(proxy&&url.pathname==='/artist-review'&&req.method==='GET'){
+    res.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','X-Frame-Options':'DENY'});
+    return res.end(readFileSync(resolve(root,'tools/artist-review.html')));
+  }
   if(url.pathname.startsWith('/api/')){
     if(proxy&&url.pathname!=='/api/config')return proxy(req,res,port,config);
     if(api&&url.pathname.startsWith('/api/v1/'))return api.emit('request',req,res);
@@ -49,7 +57,7 @@ async function serve(req,res){
   }
   if(!['GET','HEAD'].includes(req.method))return res.writeHead(405).end();
   const path=['/','/lan','/lan/','/lan.html'].includes(url.pathname)?'/index.html':decodeURIComponent(url.pathname);
-  const [prefix,folder]=['/sidecar.mjs','/grade.mjs','/gtp.mjs'].includes(path) && !assets?['/','.']:dirs.find(([p])=>path.startsWith(p));
+  const [prefix,folder]=['/search-text.mjs','/sidecar.mjs','/grade.mjs','/gtp.mjs'].includes(path) && !assets?['/','.']:dirs.find(([p])=>path.startsWith(p));
   const base=resolve(root,folder),file=resolve(base,path.slice(prefix.length));
   if(!file.startsWith(base+sep)||path.includes('\0'))return res.writeHead(404).end();
   if(!assets&&path==='/index.html'){
@@ -67,6 +75,6 @@ async function serve(req,res){
 const handle=(req,res)=>serve(req,res).catch(()=>{if(!res.headersSent)res.writeHead(400);res.end();});
 const server=tls?createSecureServer({cert:readFileSync(process.env.RIFFROOM_CERT),key:readFileSync(process.env.RIFFROOM_KEY)},handle):createServer(handle);
 server.listen(port,lan?'0.0.0.0':'127.0.0.1',()=>{
-  console.log('RiffRoom',(tls?'https':'http')+'://127.0.0.1:'+port+'/');
+  console.log('Bandable',(tls?'https':'http')+'://127.0.0.1:'+port+'/');
   if(lan)for(const ip of addresses)console.log('LAN '+(tls?'https':'http')+'://'+ip+':'+port+'/');
 });

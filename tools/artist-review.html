@@ -1,0 +1,411 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>艺人核对 · 乐队有谱本机工具</title>
+<style>
+*{box-sizing:border-box}body{background:#f5f7fc;color:#18264c;font:15px/1.65 system-ui;margin:0}main{margin:40px auto;padding:0 5vw;max-width:1000px}
+h1{font-size:26px;margin:4px 0}a,small{color:#4961b7}p{color:#526381}button,select{font:inherit;color:#283d7b;background:white;border:1px solid #d8def2;border-radius:10px;padding:8px 13px;margin:4px;cursor:pointer}button:disabled{opacity:.45;cursor:default}.primary{background:#3349bd;color:white}#save{background:#974327;color:white}
+section{padding:20px;margin:20px 0;border-radius:16px;background:white}summary{cursor:pointer;font-weight:600}details{padding:12px 0;border-bottom:1px solid #eef0f7}#status{color:#324baf;font-weight:600}li{overflow-wrap:anywhere}nav{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+</style><main><a href="/">‹ 返回在线谱库</a><h1>艺人归组核对</h1>
+<p>本机工具 · 连接真实飞牛曲库。全量获取会将所有状态的歌曲资料、版本署名、ID 和文件摘要存入项目 work/artist-audit 目录，不下载原谱。扫描和预览均不会提交归组。</p>
+<nav><button id="scan">扫描并导出候选</button><button id="load" class="primary">读取本地建议</button><select id="batch" aria-label="选择建议批次" hidden></select><button id="preview" hidden>调用 API 预览</button></nav>
+<section><div id="status" role="status">请使用本机预览中已登录的管理员账号。</div><div id="list"></div></section>
+<button id="save" hidden>确认本批并写入线上曲库</button></main>
+<script type="module">
+const el=id=>document.getElementById(id),status=el('status'),list=el('list'),batch=el('batch'),save=el('save'),preview=el('preview');
+const node=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text});
+let me,plans=[],pending;
+const dupButton=document.createElement('button');dupButton.textContent='复核历史同曲异组';dupButton.hidden=true;
+el('load').after(dupButton);
+function duplicates(history){
+  dupButton.hidden=false;
+  dupButton.onclick=()=>task(async()=>{
+    reset();batch.hidden=preview.hidden=true;
+    const ids=history.flatMap(g=>g.map(x=>x.id)),cache=new Map();
+    for(let i=0;i<ids.length;i+=250){
+      const r=await api('catalog-admin',{ids:ids.slice(i,i+250),limit:250});
+      for(const song of r.items)cache.set(song.id,song);
+    }
+    function matching(group,rows){
+      return rows.every((s,i)=>s&&s.state==='live'&&s.revision===group[i].rev&&s.work.id===group[i].work&&s.work.revision===group[i].wrev&&s.work.versions===1)&&
+        new Set(rows.map(s=>s.work.id)).size===rows.length&&
+        new Set(rows.map(s=>JSON.stringify({...s.work,id:null,revision:null}))).size===1;
+    }
+    let eligible=0,count=0;
+    for(const group of history){
+      const rows=group.map(x=>cache.get(x.id));
+      const ready=matching(group,rows);
+      const first=rows[0];
+      const line=node('details','');
+      const title=group[0].title+' · '+group[0].artist+' · '+rows.length+' 份';
+      line.append(node('summary',title+(ready?' · 资料一致':' · 资料或状态差异，保留')));
+      for(const s of rows)line.append(node('p',s?[s.title,s.instrument,s.version,s.work.composer,s.work.searchTags?.join('、')].filter(Boolean).join(' · '):'已缺失'));
+      if(ready){
+        eligible++;count+=group.length;
+        const go=node('button','保留第一组，归入其余 '+(rows.length-1)+' 份谱');
+        go.onclick=()=>{
+          if(!confirm('确认在线合并 '+title+'？保留第一条歌曲资料和所有原谱，其他空歌曲记录将移除。'))return;
+          task(async()=>{
+            const fresh=await api('catalog-admin',{ids:group.map(x=>x.id),limit:group.length});
+            const current=group.map(x=>fresh.items.find(s=>s.id===x.id));
+            if(!matching(group,current))throw Error('资料已变化，请重新核对。');
+            const result=await api('catalog-work',{mode:'move',account:me,workId:first.work.id,revision:first.work.revision,items:current.slice(1).map(s=>({id:s.id,revision:s.revision}))});
+            go.remove();
+            const read=await api('catalog-admin',{ids:group.map(x=>x.id),limit:group.length});
+            if(result.affected!==group.length-1||read.items.length!==group.length||!read.items.every(s=>s.work.id===first.work.id&&s.work.versions===group.length))throw Error('执行结果需要重新核对，请勿重复提交。');
+            line.querySelector('summary').textContent=title+' · 已合并';
+            status.textContent='已回读核对 '+title;
+          });
+        };
+        line.append(go);
+      }
+      list.append(line);
+    }
+    status.textContent='历史候选 '+history.length+' 组，资料和修订一致 '+eligible+' 组、'+count+' 份，需单独核对 '+(history.length-eligible)+' 组。尚未写入。';
+  });
+}
+
+async function api(path,body,mode='',attempt=0){
+  const r=await fetch('/api/v1/hub/'+path,{method:'POST',redirect:'error',headers:{'X-Riffroom':'1','Content-Type':'application/json',...(mode?{'X-Artist-Review':mode}:{})},body:JSON.stringify(body)});
+  const data=await r.json();
+  if(r.status===429&&attempt<4&&(path==='catalog-aliases'||mode.startsWith('audit-'))){
+    await new Promise(resolve=>setTimeout(resolve,1600));
+    return api(path,body,mode,attempt+1);
+  }
+  if(!r.ok)throw Error(data.error||'请求失败');
+  return data;
+}
+async function task(fn){
+  for(const x of document.querySelectorAll('button,select,input[type=file]'))x.disabled=true;
+  status.textContent='正在查询飞牛…';
+  try{
+    const home=await api('home',{});
+    if(!home.me?.admin||me&&me!==home.me.id)throw Error('请先在本机预览登录管理员账号，再刷新本页。');
+    me=home.me.id;await fn();
+  }catch(e){status.textContent=e.message;pending=null;save.hidden=true;}
+  finally{for(const x of document.querySelectorAll('button,select,input[type=file]'))x.disabled=false;}
+}
+const call=(op,data={},mode='')=>api('catalog-aliases',{account:me,op,...data},mode);
+function reset(){titleQueue=null;titleRun.hidden=true;pending=null;save.hidden=true;list.replaceChildren();}
+function describe(){
+  reset();
+  const selected=plans[batch.selectedIndex];
+  status.textContent=selected.label+' · '+selected.groups.length+' 组，尚未提交';
+  for(const g of selected.groups)list.append(node('p',g.from.join('、')+' → '+g.name+' · '+g.reason));
+}
+batch.onchange=describe;
+for(const mode of ['scan','load'])el(mode).onclick=()=>task(async()=>{
+  reset();dupButton.hidden=preview.hidden=batch.hidden=true;batch.replaceChildren();
+  const r=await call('scan',{},mode);
+  status.textContent='已扫描 '+r.artists+' 位艺人，'+r.works+' 首歌曲，'+r.groups.length+' 组别名候选，'+r.mixed.length+' 条疑似合作署名。';
+  if(mode==='scan'){status.textContent+=' 已保存到 work/artist-candidates.json';return;}
+  const choices=new Map(r.groups.flatMap(g=>g.members.map(m=>[m.id,m])));
+  plans=r.review.batches;
+  duplicates(r.review.history);
+  if(!Array.isArray(plans)||!plans.length)throw Error('尚无本地建议');
+  for(const p of plans){
+    if(!p.groups.length||p.groups.length>50)throw Error('建议批次大小不正确');
+    batch.add(new Option(p.label));
+  }
+  preview.hidden=batch.hidden=false;describe();
+  preview.onclick=()=>task(async()=>{
+    reset();
+    const selected=plans[batch.selectedIndex];
+    for(const g of selected.groups){
+      if(choices.get(g.artistId)?.name!==g.name||g.sources.some((id,i)=>choices.get(id)?.name!==g.from[i]))throw Error('本批候选已变化，请重新扫描核对。');
+    }
+    const groups=selected.groups.map(({artistId,sources})=>({artistId,sources}));
+    const result=await call('batchPreview',{groups});
+    const {merged,moved,skipped,affected}=result;
+    status.textContent=selected.label+' · 合并 '+merged+' 组，统一艺人 '+moved+' 首，跳过 '+skipped+' 首，涉及 '+affected+' 份谱';
+    for(const g of result.groups){
+      const d=node('details','');
+      d.append(node('summary',g.added.join('、')+' → '+g.name+' · 合并 '+g.merged+'，统一艺人 '+g.moved+'，跳过 '+g.skipped+'，涉及 '+g.affected+' 份谱'));
+      const ul=node('ul','');
+      for(const w of g.rows)ul.append(node('li',w.title+' · '+w.from+' · '+(w.reason?'跳过，'+w.reason:w.to?'合入 '+w.to:'统一艺人')));
+      d.append(ul);list.append(d);
+    }
+    pending={groups,token:result.token};save.hidden=false;
+  });
+});
+save.onclick=()=>{if(!pending||!confirm('确认将当前预览的 '+pending.groups.length+' 组写入真实曲库？移除别名不会自动拆分歌曲。'))return;
+  const body=pending;reset();task(async()=>{
+    const result=await call('batchApply',body);
+    status.textContent='已保存 '+result.groups.length+' 组，涉及 '+result.affected+' 份谱。请重新扫描后核对。';
+    preview.hidden=batch.hidden=true;
+  });
+};
+const controls=document.querySelector('nav');
+const add=(name,fn)=>{const b=node('button',name);b.onclick=()=>task(fn);controls.append(b);return b;};
+const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function snapshot(prefix='snapshot'){
+  reset();
+  const seen=new Set(),works=new Map(),count=new Map();
+  let total=Infinity;
+  for(let offset=0;offset<total;offset+=300){
+    const start=Date.now();
+    const r=await api('catalog-admin',{limit:300,offset,stats:offset===0},'audit-'+prefix+'-'+offset);
+    if(!offset)total=r.total;
+    if(total!==r.total||r.items.length!==Math.min(300,total-offset))throw Error('曲库数量变化，需重扫');
+    for(const s of r.items){
+      if(seen.has(s.id)||!s.work?.id)throw Error('分页重复或资料不全，需重扫');
+      seen.add(s.id);
+      works.set(s.work.id,s.work.versions);
+      count.set(s.work.id,1+(count.get(s.work.id)||0));
+    }
+    status.textContent='全部状态 · 已读取 '+seen.size+' / '+total+' 份谱，'+works.size+' 首歌曲';
+    if(offset>15000&&Date.now()-start<200&&offset%1200===0)await pause(800);
+  }
+  if(seen.size!==total||[...works].some(([id,n])=>n!==count.get(id)))throw Error('曲谱总数或版本数不一致，请重新扫描');
+  status.textContent+=' · 唯一 ID 和版本数校验通过';
+}
+add('全量获取并校验曲库',snapshot);
+add('只读核对手动拆分记录',async()=>{
+  reset();
+  const ids=new Set(),events=new Set();
+  for(let offset=0;;offset+=25){
+    const {items,more}=await api('admin',{kind:'history',q:'work-split · ',offset});
+    for(const row of items){
+      if(events.has(row.id))throw Error('日志分页变化，请重新核对');
+      events.add(row.id);
+      const prefix='work-split · ';
+      if(!row.detail.startsWith(prefix))continue;
+      const {from,to}=JSON.parse(row.detail.slice(prefix.length));
+      if(!from||!to)throw Error('拆分记录不完整');
+      ids.add(from);ids.add(to);
+    }
+    if(!more)break;
+    if(items.length!==25)throw Error('拆分日志分页异常');
+  }
+  status.textContent='后台拆分日志查询完成 · '+events.size+' 条记录，涉及 '+ids.size+' 个歌曲 ID（含原组和拆出组）';
+  list.append(node('pre',JSON.stringify([...ids].sort())));
+  const link=node('a','保存本次拆分历史，供离线核对');
+  const info={source:'admin/history',workIds:[...ids].sort(),events:events.size,at:new Date().toISOString()};
+  link.href='data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(info));
+  link.download='split-history.json';list.append(link);
+});
+let ready=[];
+async function prepareAudit(){
+  reset();ready=[];
+  const {plan}=await call('scan',{},'audit-plan-0');
+  if(!plan?.actions?.length)throw Error('没有核对计划');
+
+  let changed=0,merged=0,split=0,skipped=0,clear=0;
+  const show=(s)=>list.append(node('p',s));
+  for(const [i,a] of plan.actions.entries()){
+    const {name,artistId}=a,seq=(plan.start||0)+i;
+    let op,body,desc=name;
+    status.textContent='核对 '+(i+1)+' / '+plan.actions.length+' · '+name;
+    try{
+      if(a.kind==='split'){
+        op='splitApply';body={artistId,works:a.works,names:a.names};
+        desc+=' → '+a.names.join('、');
+      }else{
+        const r=await call('list',{q:a.query||name},'audit-checked-'+seq);
+        const exact=r.items.find(x=>x.name===name&&x.id===artistId);
+        if(!exact)throw Error('主艺人已变更');
+        const previous=exact.aliases,aliases=[...new Set([...previous,...a.add])];
+        op='apply';body={artistId,previous,aliases};
+        desc+=a.add.length?' ← '+a.add.join('、'):' · 核对旧归属';
+      }
+      const preview=await call(op==='apply'?'preview':'splitPreview',body,'audit-preview-'+seq);
+      if(op==='splitApply'){
+        if(preview.items.length!==a.works.length||preview.items.some(x=>!a.works.includes(x.id)))throw Error('合作署名已变化');
+        desc=name+' → '+preview.names.join('、');
+      }else if(preview.skipped)throw Error('存在冲突，留待复查');
+      if(!preview.affected){clear++;continue;}
+      if(op==='splitApply')split+=preview.items.length;
+      changed+=preview.affected;merged+=preview.merged||0;
+      ready.push({i,op,body,token:preview.token,desc});
+      show(desc+' · '+preview.affected+' 份谱'+(preview.merged?' · 合并同名歌曲 '+preview.merged+' 组':''));
+    }catch(e){
+      if(/频繁|登录|超时|fetch|权限/.test(e.message))throw e;
+      skipped++;show('排除 '+name+' · '+e.message);
+    }
+  }
+  status.textContent='预览完成 · 可执行 '+ready.length+' 项 · 涉及 '+changed+' 份谱 · 同名歌曲合并 '+merged+' 组 · 多人拆分 '+split+' 首 · 无需修改 '+clear+' 项 · 需复查 '+skipped+' 项';
+  status.textContent+='。请核对本地导出的预览明细。';
+}
+add('预览全库核对计划',prepareAudit);
+add('回读全部记录并校验',()=>snapshot('readback'));
+const confirmPlan=add('执行核准清单并保存回执',async()=>{
+  if(!approved.length)return;
+  const items=approved;approved=[];confirmPlan.hidden=true;
+  let done=0,count=0,skips=0;
+  list.replaceChildren();
+  for(const {id:i,name,op,body,expected} of items){
+    status.textContent='进度 '+(done+skips+1)+' / '+items.length+' · '+name;
+    try{
+      const {token,...fresh}=await call(op==='apply'?'preview':'splitPreview',body);
+      if(JSON.stringify(fresh)!==JSON.stringify(expected)){
+        skips++;list.append(node('p','资料已变化，跳过 '+name));continue;
+      }
+      const r=await call(op,{...body,token},'audit-saved-'+i);
+      done++;count+=r.affected;
+      if(r.affected!==fresh.affected)throw Error('回执与预览不符');
+    }catch(e){
+      status.textContent='停在 '+i+' · '+name+' · '+e.message+'，请先核对已写入的 '+done+' 项';return;
+    }
+  }
+  status.textContent='已执行 '+done+' 项 · 涉及 '+count+' 份谱 · 变化跳过 '+skips+' 项。正在回读并校验。';
+  await snapshot('readback');
+  status.textContent+=' · 已执行 '+done+' 项 · 涉及 '+count+' 份谱 · 变化跳过 '+skips+' 项';
+});
+let approved=[];
+confirmPlan.hidden=true;
+add('核对已预览的执行清单',async()=>{
+  reset();confirmPlan.hidden=true;
+  const {plan}=await call('scan',{},'audit-plan-0');
+  if(!plan?.approved?.length)throw Error('未找到已预览的执行清单');
+  let total=0;
+  for(const a of plan.approved){
+    if(!['apply','splitApply'].includes(a.op)||!a.expected?.affected)throw Error('计划格式错误');
+    total+=a.expected.affected;
+    list.append(node('p',a.description+' · '+a.expected.affected+' 份'));
+  }
+  approved=plan.approved;
+  status.textContent='待确认 '+approved.length+' 项，共 '+total+' 份谱。逐项重新预览并比对，发生变化则跳过。';
+  confirmPlan.hidden=false;
+});
+
+// Local file only. Reload metadata from the authenticated server before and
+// after each small batch. No uploads, score edits, or delete operations.
+const picker=node('input','');picker.type='file';picker.accept='.json';picker.setAttribute('aria-label','归组清单 · 只读预检');controls.append(picker);
+let titleQueue=null;
+controls.insertBefore(node('span','歌曲归组 · 选择文件只读预检'),picker);
+const titleRun=node('button','提交已核对的归组');titleRun.hidden=true;controls.append(titleRun);
+const titleFields=['album','composer','lyricist','arranger','genre','year','tonic','bpm','mbid','recordingMbid'];
+const itemFields=['sha','state','title','author','version','arranger','transcriber'];
+const getRoot=g=>g.works.find(x=>x.work.id===g.target);
+const songRefs=g=>g.works.flatMap(x=>x.items);
+const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const artistIds=w=>w.artists.map(a=>a.id);
+const tagKey=v=>v.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu,' ');
+async function validateTitlePlan({format,plans,history}){
+  const {titleKey,unknownArtist}=await import('/work-title.mjs');
+  if(format!=='riffroom-title-merge-1'||!Array.isArray(plans)||!plans.length||!Array.isArray(history?.workIds))throw Error('归组文件无效');
+  const scores=new Set(),works=new Set();
+  for(const g of plans){
+    const target=getRoot(g)?.work;
+    if(!target||g.title!==target.title||g.artist!==target.artists.map(a=>a.name).join('、')||unknownArtist(target.artist)||g.works.length<2||songRefs(g).length>100)throw Error('目标或数量无效');
+    const tags=new Set(g.tags.map(tagKey)),before=new Set();
+    for(const {work,items} of g.works){
+      if(titleKey(work.title)!==titleKey(target.title)||works.has(work.id)||history.workIds.includes(work.id)||work.versions!==items.length||!items.length||
+        !equal(artistIds(work),artistIds(target))||titleFields.some(k=>work[k]&&tagKey(String(work[k]))!==tagKey(String(target[k]))))throw Error('重复、历史拆分或资料冲突 · '+g.no);
+      works.add(work.id);
+      for(const t of work.searchTags)before.add(tagKey(t));
+      for(const s of items){
+        if(scores.has(s.id)||s.state!=='live'||!s.sha)throw Error('曲谱状态不符');
+        scores.add(s.id);
+      }
+    }
+    if(tags.size!==before.size||[...tags].some(t=>!before.has(t)))throw Error('标签不符');
+  }
+  return {scores:scores.size,works:works.size};
+}
+async function readTitles(batch,receipt){
+  const ids=batch.flatMap(g=>songRefs(g).map(s=>s.id));
+  const data=await api('catalog-admin',{ids,limit:ids.length},receipt||'audit-titles');
+  return new Map(data.items.map(s=>[s.id,s]));
+}
+function titleState(g,map){
+  const root=getRoot(g).work;
+  const group=songRefs(g);
+  const scores=group.map(s=>map.get(s.id));
+  if(group.some((s,i)=>!scores[i]?.work||itemFields.some(k=>s[k]!==scores[i][k])))return 'changed';
+  if(scores.every(({work:w})=>w.id===root.id&&w.title===root.title&&w.versions===scores.length&&
+    equal(w.artists,root.artists)&&equal(w.searchTags,g.tags)&&titleFields.every(k=>w[k]===root[k])))return 'done';
+  const checks=g.works.every(({work,items})=>items.every(ref=>{
+    const s=map.get(ref.id);
+    return s.revision===ref.revision&&equal(s.work,work);
+  }));
+  return checks?'ready':'changed';
+}
+function chunks(groups){
+  const out=[];let batch=[],size=0;
+  for(const g of groups){
+    const n=songRefs(g).length;
+    if(batch.length>=20||n+size>250){out.push(batch);batch=[];size=0;}
+    batch.push(g);size+=n;
+  }
+  if(batch.length)out.push(batch);
+  return out;
+}
+async function checkTitleSplits(groups){
+  const ids=new Set(groups.flatMap(g=>g.works.map(x=>x.work.id)));
+  for(let offset=0;;offset+=25){
+    const {items,more}=await api('admin',{kind:'history',q:'work-split · ',offset},'audit-titles');
+    for(const e of items)if(e.detail.startsWith('work-split · ')){
+      const {from,to}=JSON.parse(e.detail.slice('work-split · '.length));
+      if(ids.has(from)||ids.has(to))throw Error('出现新的手动拆分记录，请重新扫描');
+    }
+    if(!more)break;
+  }
+}
+picker.onchange=()=>task(async()=>{
+  reset();titleQueue=null;titleRun.hidden=true;
+  const file=picker.files[0];if(!file)return;
+  const bytes=await file.arrayBuffer();
+  const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),v=>v.toString(16).padStart(2,'0')).join('');
+  const data=JSON.parse(new TextDecoder().decode(bytes)),counts=await validateTitlePlan(data),groups=data.plans;
+  await checkTitleSplits(groups);
+  const ready=[],changed=[];let done=0;
+  for(const batch of chunks(groups)){
+    const map=await readTitles(batch);
+    for(const g of batch){
+      const state=titleState(g,map);
+      if(state==='done')done++;else if(state==='ready')ready.push(g);else changed.push(g.no);
+    }
+    status.textContent='只读预检 · '+(done+ready.length+changed.length)+' / '+groups.length;
+  }
+  status.textContent='预检完成 · '+groups.length+' 组，'+counts.works+' 条歌曲，'+counts.scores+' 份原谱 · 可提交 '+ready.length+' 组，已完成 '+done+'，需复核 '+changed.length;
+  list.append(node('p','清单 SHA256 '+sha),node('p','需复核组号 '+changed.join('、')));
+  for(const g of ready)list.append(node('div',g.no+'　'+g.title+' · '+g.artist+'　'+g.works.length+' 条 → 1 条，保留 '+songRefs(g).length+' 份谱'));
+  titleQueue=ready;titleRun.hidden=!ready.length;
+});
+titleRun.onclick=()=>{
+  const queue=titleQueue;if(!queue?.length)return;
+  const count=queue.reduce((n,g)=>n+g.works.length-1,0);
+  if(!confirm('确认提交 '+queue.length+' 组在线归组，合并标签、保留全部 '+queue.flatMap(songRefs).length+' 份原谱、移除 '+count+' 条空歌曲记录？发生变化的组将跳过。'))return;
+  titleRun.hidden=true;titleQueue=null;
+  task(async()=>{
+    await checkTitleSplits(queue);
+    list.replaceChildren();
+    let done=0,merged=0,kept=0,tags=0,seq=0;const skipped=[];
+    function progress(msg){
+      status.textContent=msg+' · 回读通过 '+done+' / '+queue.length+' 组，合并 '+merged+' 条，保留 '+kept+' 份谱，合并标签 '+tags+' 组，跳过 '+skipped.length;
+    }
+    for(const batch of chunks(queue)){
+      const map=await readTitles(batch),completed=[];
+      for(const g of batch){
+        if(titleState(g,map)!=='ready'){skipped.push(g.no);continue;}
+        progress('正在处理第 '+g.no+' 组');
+        const {work,items}=getRoot(g);
+        let revision=work.revision;
+        if(!equal(work.searchTags,g.tags)){
+          const extra=g.tags.filter(t=>!work.searchTags.some(v=>tagKey(t)===tagKey(v)));
+          const {changed}=await api('catalog-batch',{account:me,items:[{id:items[0].id,revision:items[0].revision}],patch:{addSearchTags:extra}},'audit-titles');
+          const after=await readTitles([g]);
+          if(changed!==1||!equal(after.get(items[0].id)?.work.searchTags,g.tags))throw Error('需复查标签 · '+g.no);
+          items[0].revision++;work.revision++;work.searchTags=g.tags;work.curated=1;
+          if(titleState(g,after)!=='ready')throw Error('标签已变更，停止归组 · '+g.no);
+          revision=work.revision;tags++;
+        }
+        const refs=g.works.filter(w=>w.work.id!==g.target).flatMap(w=>w.items.map(({id,revision})=>({id,revision})));
+        const start=Date.now();
+        const result=await api('catalog-work',{account:me,mode:'move',workId:g.target,revision,items:refs},'audit-titles');
+        if(result.id!==g.target||result.affected!==refs.length)throw Error('归组回执不一致 · '+g.no);
+        completed.push(g);
+        if(Date.now()-start<225)await pause(225-Date.now()+start);
+      }
+      if(!completed.length)continue;
+      const current=await readTitles(completed,'audit-readback-'+(900000+seq++));
+      for(const g of completed){
+        if(titleState(g,current)!=='done')throw Error('回读异常 · '+g.no+'，请重新预检');
+        done++;merged+=g.works.length-1;kept+=songRefs(g).length;
+      }
+      progress('本批已校验');
+    }
+    progress('归组结束');
+    list.append(node('p','跳过组号 '+skipped.join('、')));
+  });
+};
+</script></html>

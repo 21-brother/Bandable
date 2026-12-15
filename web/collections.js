@@ -98,7 +98,6 @@ export function createCollections(render,message,{request,refresh}) {
     el('create-list').hidden=!grouped||!account;
     el('restore-lists').hidden=!grouped||!account||(!legacy().groups.length&&!Object.keys(legacy().tags).length);
 
-    el('filters').hidden=grouped;
     el('shelves').hidden=!grouped;
     el('shelf-actions').hidden=!grouped || !shelf();
     let songs=items;

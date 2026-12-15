@@ -79,12 +79,9 @@ body:has(#reader:not([hidden])) #admin-shortcut{display:none}
 #preview-version{margin:12px 0;padding:10px 16px;border-radius:10px;color:#864700;background:#fff1dc;font-size:.88rem}
 #preview-version.ready{background:#e3f5ef;color:#116444}
 
-#discovery,#catalog-tags,#submission-box nav{display:flex;gap:8px;align-items:center}
-#discovery{margin:12px 0;min-width:0}
-#catalog-tags{overflow:auto;padding:2px}
-#catalog-tags button,#submission-box nav button,#submission-history button,#band-catalog>button{background:var(--soft);border-radius:10px;color:var(--ink);padding:7px 12px;font-size:.86rem;white-space:nowrap;min-height:34px}
-#catalog-tags button{max-width:14em;overflow:hidden;text-overflow:ellipsis}
-#catalog-tags button[aria-pressed=true],#submission-box nav button[aria-pressed=true]{background:var(--deep);color:white}
+#submission-box nav{display:flex;gap:8px;align-items:center}
+#submission-box nav button,#submission-history button,#band-catalog>button{background:var(--soft);border-radius:10px;color:var(--ink);padding:7px 12px;font-size:.86rem;white-space:nowrap;min-height:34px}
+#submission-box nav button[aria-pressed=true]{background:var(--deep);color:white}
 #submission-box{width:min(610px,95vw);max-height:90dvh}
 #submission-box nav{margin:6px 0 18px}
 #submit-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
@@ -97,5 +94,5 @@ body:has(#reader:not([hidden])) #admin-shortcut{display:none}
 #submission-history small{display:block;margin:5px 0}
 #room-search input{flex:1;min-width:0;width:0}
 #room-page{white-space:nowrap;font-size:.78rem}
-#discovery[hidden],#submission-history[hidden],#submit-form[hidden],#room-search[hidden]{display:none}
+#submission-history[hidden],#submit-form[hidden],#room-search[hidden]{display:none}
 @media(max-width:520px){#submit-form{grid-template-columns:1fr}}

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import * as a from '@coderline/alphatab';
+import bassWeights from '../web/harmony-bass.js';
+import weights from '../web/harmony-weights.js';
+import {dimensions,qualities} from '../web/harmony-features.js';
 import {chordMap} from '../web/chords.js';
 
 // Display ticks and concert pitches, equivalent to alphaTab's parsed beat model.
@@ -42,6 +45,32 @@ for (const [name,offset,key] of [['Db',1,-5],['D',2,2],['Eb',3,-3],['E',4,4],['F
   }
 }
 const guitar=events=>track('Rhythm',25,[events]);
+// Check the packed classifier and its contract with the feature extractor.
+function checkWeights(net,width){
+  for(const layer of net){
+    assert.equal(layer.inDim,width);
+    assert.equal(atob(layer.weights).length,width*layer.outDim);
+    for(const field of [layer.scale,layer.bias]){
+      assert.equal(field.length,layer.outDim);
+      assert.ok(field.every(Number.isFinite));
+    }
+    width=layer.outDim;
+  }
+  assert.equal(width,1+qualities.length+12);
+}
+checkWeights(weights,dimensions);
+checkWeights(bassWeights,300);
+for(const [name,...notes] of cases){
+  assert.deepEqual(analyze([guitar([[0,3840,...notes]])]),[[[0,3840,name]]],name);
+}
+// The third, fifth and seventh in the keys complete the guitar triad.
+assert.deepEqual(analyze([guitar([[0,3840,48,52,55]]),track('Keys',0,[[[0,3840,52,55,59]]])]),
+  [[[0,3840,'Cmaj7']]]);
+// A changing rhythm part above a pedal must not collapse into one chord.
+assert.deepEqual(analyze([guitar([[0,1920,48,55],[1920,1920,41,48]]),track('Bass',33,[[[0,3840,40]]])]),
+  [[[0,1920,'C/E'],[1920,3840,'F5']]]);
+assert.deepEqual(analyze([guitar([[0,3840,48,52,55]]),track('Bass',33,[[0,1,2,3].map(i=>[i*960,960,40])])]),
+  [[[0,3840,'C/E']]]);
 const progression=[[0,960,48,52,55],[960,960,40,48,55,60],[1920,960,41,48,53,57],[2880,960,43,47,50,53]];
 assert.deepEqual(analyze([guitar(progression)]),[[[0,960,'C'],[960,1920,'C/E'],[1920,2880,'F'],[2880,3840,'G7']]]);
 assert.deepEqual(analyze([guitar([[0,1440,48,52,55],[1440,2400,43,47,50,53]])]),
@@ -70,6 +99,28 @@ assert.deepEqual(analyze([guitar([[0,1920,48,52,55,58],[1920,1920,41,45,48,52,55
 const muted=guitar([[0,3840,48,52,55,58]]);
 muted.staves[0].bars[0].voices[0].beats[0].notes.at(-1).isDead=true;
 assert.deepEqual(analyze([muted]),[[[0,3840,'C']]]);
+
+// The guitar repeats Am while the bass descends to G. A bar of quick
+// passing notes under a held guitar must not acquire a slash at every note.
+const bassPart=notes=>track('Bass',33,[notes.map((p,i)=>[i*960,960,p])]);
+const blocks=chords=>guitar(chords.map((ps,i)=>[i*960,960,...ps]));
+const C=[48,52,55],G=[43,47,50],Am=[45,48,52];
+assert.deepEqual(analyze([blocks([C,G,Am,Am]),bassPart([36,35,33,31])]),
+  [[[0,960,'C'],[960,1920,'G/B'],[1920,2880,'Am'],[2880,3840,'Am/G']]]);
+assert.deepEqual(analyze([guitar([[0,3840,...Am]]),bassPart([29,29,29,29])]),[[[0,3840,'Am/F']]]);
+assert.deepEqual(analyze([guitar([[0,3840,47,55]])]),[[[0,3840,'G/B']]]);
+assert.deepEqual(analyze([guitar([[0,3840,51,60]])]),[[[0,3840,'Cm/Eb']]]);
+assert.deepEqual(analyze([guitar([[0,960,43],[960,960,...C],[1920,960,...C]])],0,3,4),
+  [[[0,2880,'C/G']]]);
+assert.ok(analyze([guitar([[0,3840,...C]]),bassPart([36,35,33,31])])[0].length<=2);
+assert.deepEqual(analyze([guitar([[0,3840,50,55,60,64]])]),[[[0,3840,'C/D']]]);
+const fullG=[43,50,55,59,62,67];
+assert.deepEqual(analyze([guitar([[0,960,...fullG],[960,720,...fullG],[1680,240,43,55,60,64],[1920,1920,...fullG]])]),
+  [[[0,1680,'G'],[1680,1920,'C/G'],[1920,3840,'G']]]);
+// Written harmony still takes precedence over a clean guitar/bass split.
+const written=blocks([C,G,Am,Am]);
+written.staves[0].bars[0].voices[0].beats[0].text='C7';
+assert.deepEqual(analyze([written,bassPart([36,35,33,31])]),[[[0,3840,'C7']]]);
 
 // One chord diagram in a long passage. Do not split a genuine pedal,
 // carry the symbol across silence, or lose the following half-bar change.

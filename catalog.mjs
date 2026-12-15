@@ -1,3 +1,4 @@
+import {versionLabel} from './work-title.mjs';
 import {createCatalogBulk} from './catalog-bulk.mjs';
 import {createRegrading} from './regrade.mjs';
 import {createWorks} from './works.mjs';
@@ -147,7 +148,7 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
   function scoreTags(value){
     const seen=new Map();
     for(const part of labelOrEmpty(value,150).split(/[,，、;；\n]+/)){
-      const tag=part.trim(),id=tag.normalize('NFKC').toLowerCase();
+      const tag=part.trim().replace(/^[#＃]+/u,'').trim(),id=tag.normalize('NFKC').toLowerCase();
       if(tag&&!seen.has(id))seen.set(id,tag);
     }
     return [...seen.values()].join(',');
@@ -236,7 +237,7 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
         store(bytes,ext,sha);
         run('INSERT INTO catalog VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)',id,sha,ext,title,author,instrument,source,difficulty,bpm,tracks,tags,+active,rank+1+i,revision);
         ratings.initial(id,difficulty,pending[i].manual);
-        credits(id,pending[i]);
+        credits(id,{...pending[i],version:versionLabel(title,pending[i].version)});
         run('INSERT INTO catalog_log VALUES(?,?,?,?,?)',me.id,id,'import',now,JSON.stringify({title,source,active,confirmed:active===true}));
       });
       if(refresh)for(const item of updates){
@@ -249,7 +250,7 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
       unrated:pending.filter(r=>!r.difficulty).length,refreshKey,canRefresh:updates.length,refreshed:refresh?updates.length:0,preview,items:rows,added:pending.length,skipped:rows.length-pending.length,published:pending.filter(r=>r.active).length};
   }
   function validatePatch(patch,confirmed){
-    const allowed=['instrument','author','source','difficulty','tags','active','state'];
+    const allowed=['instrument','author','source','difficulty','tags','addSearchTags','removeSearchTags','active','state'];
     check(patch&&typeof patch==='object'&&Object.keys(patch).length&&Object.keys(patch).every(k=>allowed.includes(k)));
     if('state' in patch)check(Object.keys(patch).length===1&&['draft','unlisted','live','trash','restore'].includes(patch.state)&&confirmed===true,'请确认状态变更');
     if('active' in patch)check(typeof patch.active==='boolean'&&confirmed===true,'请确认上下架影响及发布权限');
@@ -258,6 +259,7 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
     if('source' in patch)label(patch.source,100);
     if('difficulty' in patch)check(Number.isInteger(patch.difficulty)&&patch.difficulty>=0&&patch.difficulty<=5);
     if('instrument' in patch)check(['乐队合奏','木吉他','电吉他','钢琴','贝斯','鼓','其他'].includes(patch.instrument));
+    return works.tagPatch(patch);
   }
   const updateListing=db.prepare('UPDATE catalog SET active=?,revision=revision+1 WHERE id=?');
   const changeLog=db.prepare('INSERT INTO catalog_log VALUES(?,?,?,?,?)');
@@ -265,7 +267,8 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
     const {items,patch,confirmed}=data;
     if(data.account!==me.id)fail(409,'账号已变化，请刷新');
     check(Array.isArray(items)&&items.length>0&&items.length<=100,'每次可整理 1 至 100 首');
-    validatePatch(patch,confirmed);
+    const related=validatePatch(patch,confirmed);
+    if(related)works.sync();
     const seen=new Set();
     let changed=0;
     transaction(()=>{
@@ -305,12 +308,14 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
           }
         }
         if(trashed)ratings.stale(id);
-        if(!keys.length)continue;
+        const searchTags=related&&works.editTags(id,related);
+        if(!keys.length&&!searchTags)continue;
         // A listing change must not dirty the full-text index for every score.
         if(keys.every(k=>k==='state'||k==='active'))updateListing.run(active,id);
         else run('UPDATE catalog SET author=?,source=?,instrument=?,difficulty=?,tags=?,active=?,revision=revision+1 WHERE id=?',
           info.author,info.source,info.instrument,info.difficulty,info.tags,active,id);
         const detail=Object.fromEntries(keys.map(k=>[k,[old[k],values[k]]]));
+        if(searchTags)detail.searchTags=searchTags;
         changeLog.run(me.id,id,'batch',now,JSON.stringify({detail,confirmed:confirmed===true}));
         changed++;
       }
@@ -378,6 +383,7 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
     if(action==='catalog-regrade')return ratings.start(me,data);
     if(action==='catalog-accept-ratings')return ratings.applyLegacy(me,data);
     if(action==='catalog-feature')return setPicks(me,data,now);
+    if(action==='catalog-aliases')return works.aliases(me,data,now);
     if(action==='catalog-work')return works.update(me,data,now);
     if(action==='catalog-credits'){
       const {account,id,revision,sha,workId,workRevision,patch,confirmed}=data;
@@ -414,7 +420,7 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
     if(action==='catalog-delete')return removeDrafts(me,data,now);
     if(action==='catalog-batch')return batch(me,data,now);
     if(action==='catalog-bulk')return bulk.handle(me,data,grading.guard);
-    if(action==='catalog-admin')return {...browse(data,true),...(data.stats===true?{bulkEnabled:true,bulkJob:bulk.status(me.id)}:{})};
+    if(action==='catalog-admin')return {...browse(data,true),relatedTagsEnabled:true,artistAliasesEnabled:true,artistScanEnabled:true,...(data.stats===true?{bulkEnabled:true,bulkJob:bulk.status(me.id)}:{})};
     const create=action==='catalog-create',id=create?'score:'+key():label(data.id,100);
     const old=create?null:get(id);
     if(old&&details(id).trashed)fail(409,'请先恢复回收站曲谱');
@@ -427,6 +433,9 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
       check(data.confirmed===true,'请确认已获得发布权限');
       check(!incomplete({author,source}),'请补齐作者和来源后再上架');
     }
+    const searchTags=data.searchTags===undefined?null:works.parseTags(data.searchTags);
+    check(create||!searchTags,'请在歌曲资料中编辑关联标签');
+    if(!create&&data.workId!==undefined)works.sync();
     const ext=data.ext,sha=create?hash(raw):old.sha;
     let level=difficulty;
     if(create){
@@ -443,13 +452,22 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
           level,null,null,tags,+active,-now);
         ratings.initial(id,level,!!difficulty);
       }else{
+        if(data.workId!==undefined){
+          // A version title or printed credit can differ from the song it belongs to.
+          if(one('SELECT work FROM editions WHERE score=?',id)?.work!==data.workId)
+            fail(409,'曲谱归属已变化，请重新打开歌曲');
+          if((title!==old.title||author!==old.author)&&!(author!==old.author&&works.fillsArtist(id,author)))
+            run('UPDATE editions SET manual=1 WHERE score=?',id);
+        }
         // Older clients echo the current grade even on unrelated edits.
         if(data.difficulty!==undefined&&(difficulty!==old.difficulty||data.setRating===true))
           ratings.setMode(id,difficulty?'manual':'auto',me.id);
         run('UPDATE catalog SET title=?,author=?,instrument=?,source=?,difficulty=?,tags=?,active=?,revision=revision+1 WHERE id=?',
           title,author,instrument,source,difficulty||old.difficulty,tags,+active,id);
       }
-      credits(id,data);
+      if(create)credits(id,{...data,version:versionLabel(title,labelOrEmpty(data.version,100))});
+      else credits(id,data);
+      if(create&&searchTags)works.importTags([{id,searchTags}]);
       run('INSERT INTO catalog_log VALUES(?,?,?,?,?)',me.id,id,create?'create':old.active===+active?'edit':active?'publish':'hide',now,JSON.stringify({title,source,active,confirmed:active===true}));
     });
     return meta(get(id),true);

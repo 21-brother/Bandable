@@ -180,7 +180,7 @@ export function createSupport({app,view,redraw,home,login,button,open,run,refres
     const valid=()=>account===user&&view.staff(home().me)&&home().me.role==='super';
     if(!valid())return;
     const version=form.elements.version,subject=form.elements.subject,body=form.elements.body;
-    const current=document.querySelector('meta[name="riffroom-version"]').content;
+    const current=document.querySelector('meta[name="bandable-version"]').content;
     const send=form.querySelector('button');
     let items=[];
     function reset(){

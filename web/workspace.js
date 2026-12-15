@@ -1,3 +1,4 @@
+import {localScoreFilter} from '../search-text.mjs';
 import {notifications} from './notifications.js';
 import {createSocial} from './social.js';
 import {difficultyBadge} from './difficulty.js';
@@ -9,7 +10,6 @@ const icon=name=>{
   return i;
 };
 const initial=name=>Array.from(name.trim())[0]?.toUpperCase()||'♪';
-const matches=(song,q)=>[song.title,song.author,song.ext].some(s=>s?.toLowerCase().includes(q));
 const term=id=>el(id).value.trim().toLowerCase();
 
 export function createWorkspace({app,loadBand,support,button,run,open,home,refresh,request,base,bandSong,upload,hide,openPublic}){
@@ -233,7 +233,7 @@ export function createWorkspace({app,loadBand,support,button,run,open,home,refre
   el('setlist-tab').onclick=()=>switchSongs(true);
   el('all-team-songs').onclick=()=>switchSongs(false);
   function drawSongs(){
-    const b=band(),rows=el('band-items'),q=term('space-search');
+    const b=band(),rows=el('band-items'),q=term('space-search'),matches=localScoreFilter(q);
     rows.replaceChildren();
     if(!b)return;
     el('band-add').disabled=!b.songs;
@@ -260,7 +260,7 @@ export function createWorkspace({app,loadBand,support,button,run,open,home,refre
     el('band-rehearse').disabled=!shown.some(x=>!x.unavailable&&base(x).ext!=='pdf');
     shown.forEach((raw,i)=>{
       const s=bandSong(b,raw);
-      if(!matches(s,q))return;
+      if(!matches(s))return;
       const desc=[s.author||s.source,s.ext.toUpperCase(),raw.reviewed?'已精校':''].filter(Boolean).join(' · ');
       const row=item((ordered?(i+1)+'. ':'')+s.title,desc,cover(i),()=>app.show(s),'book-open');
       if(raw.unavailable)row.querySelector('button').disabled=true;
@@ -364,7 +364,7 @@ export function createWorkspace({app,loadBand,support,button,run,open,home,refre
     if(n!==pickerVersion||!el('band-picker').open||b.id!==band()?.id)return;
     rows.replaceChildren();
     if(result.error)rows.append(node('p',result.error));
-    const personal=offset?[]:app.personal().filter(s=>matches(s,q));
+    const personal=offset?[]:app.personal().filter(localScoreFilter(q));
     const choices=new Map([...personal,...result.items].map(s=>[s.id,s]));
     [...choices.values()].forEach((song,i)=>{
       const added=existing.has(song.id);

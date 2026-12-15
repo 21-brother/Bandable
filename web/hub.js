@@ -1,3 +1,4 @@
+import {featureActions} from './featured.js';
 import {submissions} from './submissions.js';
 import {catalogAdmin} from './catalog.js';
 import {originalLevel,difficultyBadge} from './difficulty.js';
@@ -80,6 +81,11 @@ export function drawRecordings(items,remove,save,local=false){
 }
 export function createCommunity(app) {
   const view=createViewMode();
+  const featureButton=featureActions({
+    request:hubRequest,refresh,picks:app.featured,setPicks:app.setFeatured,
+    access:list=>view.staff(state.me)&&(!list||state.me.role==='super')?state.me.id:null,
+    notify:text=>{if(!app.songs.notify(text))app.message(text);}
+  });
   const guest=()=>({lists:[],bands:[],publications:[]});
   let state=guest(),sheet,saveTimer,refreshId=0;
   const base=s=>s.catalog||s.unavailable?s:{...s,asset:s.id,filename:s.title+'.'+s.ext,source:'社区曲谱'};
@@ -214,13 +220,13 @@ export function createCommunity(app) {
     if(!list.mine&&state.support)head.append(button('反馈',()=>support.submit('list',list.id,list.name)));
     rows.append(head);
     for(const s of list.songs){
-      const song={...base(s),list:list.id,songId:s.id};
-      const entry=button(song.title+(s.reviewed?' · 已精校':''),()=>{el('public-box').close();return app.show(song);});
+      const song={...base(s),id:s.catalogId||s.id};
+      const entry=button(song.title,()=>{el('public-box').close();return app.show(song);});
       entry.disabled=!!s.unavailable;
       entry.append(difficultyBadge(song));
       const line=node('div','');line.className='public-song-row';
       line.append(entry);
-      if(!s.unavailable)line.append(button('收藏',()=>app.collections.edit({...s,id:s.catalogId||s.id})));
+      if(!s.unavailable)line.append(button('收藏',()=>app.collections.edit(song)));
       rows.append(line);
     }
   }
@@ -256,7 +262,10 @@ export function createCommunity(app) {
           await hubRequest('like',{id:l.id,like:!l.liked});await searchLists();
         });
         star.setAttribute('aria-pressed',!!l.liked);
-        card.append(openList,star);grid.append(card);
+        card.append(openList,star);
+        const pin=!likedOnly&&featureButton(l,true);
+        if(pin)card.append(pin);
+        grid.append(card);
       }
       if(total>12){
         const move=n=>{listPage+=n;return searchLists();};
@@ -287,7 +296,7 @@ export function createCommunity(app) {
     if(!login()) return;
     const g=app.collections.shelf();
     if(!g?.ids.length) throw Error('请先添加曲谱');
-    if(!confirm('公开《'+g.name+'》的当前版本？仅分享已上架的曲谱及当前账号对应的精校数据，所有访客均可查看和下载。请确认你有分享权限。'))return;
+    if(!confirm('公开《'+g.name+'》的当前版本？仅分享已上架的曲谱和排列顺序，不包含个人精校。'))return;
     const songs=[],account=state.me.id;
     await app.loadChoices();
     const lookup=new Map(app.catalog().map(s=>[s.id,s]));
@@ -295,13 +304,13 @@ export function createCommunity(app) {
       if(state.me?.id!==account)throw Error('登录已变化，请重新发布');
       const song=lookup.get(id);
       if(!song||song.unavailable)throw Error('歌单中有曲谱已下架或不可用，请移除后重试');
-      if(song.catalog){songs.push(await upload(song));continue;}
+      if(song.catalog){songs.push(song.catalogId||song.id);continue;}
       const sha=song.sha||await app.fileKey((await app.getFile(song)).blob);
       const entry=(await hubRequest('catalog',{sha,limit:1})).items[0];
       if(!entry)throw Error('《'+song.title+'》还未上架，请在「个人主页 → 我的投稿」提交新谱，或从歌单移除。');
-      songs.push(await upload(entry));
+      songs.push(entry.id);
     }
-    await hubRequest('publish',{account,local:g.id,name:g.name,songs:[...new Set(songs.map(s=>s.id))],extras:Object.fromEntries(songs.map(s=>[s.id,s.sha256]))});
+    await hubRequest('publish',{account,local:g.id,name:g.name,songs:[...new Set(songs)]});
     await refresh();app.message('歌单已公开。后续修改请点击「更新公开歌单」。');
   });
   async function hide(list){
@@ -309,9 +318,12 @@ export function createCommunity(app) {
     await hubRequest('unpublish',{id:list.id});await refresh();app.message('已取消公开');
   }
   el('hide-list').onclick=run(()=>hide(selected()));
-  const manage=catalogAdmin({request:hubRequest,button,open,run,saveFile:app.saveFile,preview:app.previewCatalog,updated:()=>Promise.all([app.refreshCatalog(),refresh()])});
+  const manage=catalogAdmin({songs:app.songs,request:hubRequest,button,open,run,saveFile:app.saveFile,preview:app.previewCatalog,updated:()=>Promise.all([app.refreshCatalog(),refresh()])});
   const posts=submissions({getFile:app.getFile,request:hubRequest,login,button,open,run,home:()=>state});
-  const support=createSupport({app,view,redraw:render,home:()=>state,login,button,open,run,refresh,request:hubRequest});
+  const support=createSupport({app,view,redraw:()=>{
+    app.redraw();
+    if(!el('hot').hidden)searchLists();
+  },home:()=>state,login,button,open,run,refresh,request:hubRequest});
   const renderWorkspace=createWorkspace({app,loadBand,support,button,run,open,home:()=>state,refresh,request:hubRequest,base,bandSong,upload,hide,openPublic});
   function reset(){
     if(saveTimer) save().catch(()=>{});
@@ -402,5 +414,5 @@ export function createCommunity(app) {
   async function runCloud(song){
     try{await posts.fromCloud(song);}catch(e){app.message(e.message);}
   }
-  return {openPublic,openLists,submitCloud:runCloud,reportEdition:p=>support.submit('edition',p.id,'精校 · '+p.author),reportScore:s=>support.submit('score',s.catalogId||s.id,s.title),nickname:()=>state.me?.name,handles:()=>!!state.handles,account:()=>state.me?.id,render,refresh,groups,load,mount,reset,displayBar,restoreClips,ref:()=>sheet?.ref};
+  return {featureButton,openPublic,openLists,submitCloud:runCloud,reportEdition:p=>support.submit('edition',p.id,'精校 · '+p.author),reportScore:s=>support.submit('score',s.catalogId||s.id,s.title),nickname:()=>state.me?.name,handles:()=>!!state.handles,account:()=>state.me?.id,render,refresh,groups,load,mount,reset,displayBar,restoreClips,ref:()=>sheet?.ref};
 }

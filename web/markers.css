@@ -29,11 +29,31 @@
 .mark-chip b{font-weight:600;max-width:11em}
 .mark-chip span,.mark-when,.mark-labels small{color:#576483;font-size:.78rem;font-variant-numeric:tabular-nums}
 .mark-chip svg.lucide{width:14px;height:14px}
-.mark-row{border-bottom:1px solid var(--line);padding:6px 12px;min-width:0}
+.mark-song{min-width:0;border:1px solid var(--line);background:white;border-radius:12px;overflow:hidden}
+.mark-song+.mark-song{margin-top:12px}
+.mark-song-head{display:flex;align-items:center;gap:10px;padding:12px 16px;cursor:pointer;list-style:none}
+.mark-song-head::-webkit-details-marker{display:none}
+.mark-song[open] .mark-song-head{background:#f6f8ff;border-bottom:1px solid var(--line)}
+.mark-song .mark-song-head:hover{background:var(--wash)}
+.mark-song-head:focus-visible{outline-offset:-3px}
+.mark-song-head svg{flex:none;color:var(--brand);width:19px;height:19px}
+.mark-song-head strong{font-size:.96rem;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.mark-song-head small,.mark-kind{color:#53617a;font-size:.73rem;border-radius:5px;background:var(--soft);padding:2px 7px;white-space:nowrap}
+.mark-song-head small{border:1px solid var(--line);background:white}
+.mark-song-head span{margin-left:auto;font-size:.8rem;color:var(--muted);white-space:nowrap}
+.mark-song-head::after{content:"";width:7px;height:7px;flex:none;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin:0 4px}
+.mark-song[open] .mark-song-head::after{transform:rotate(45deg) translate(-1px,-1px)}
+.mark-row{position:relative;padding:2px 12px 2px 33px;min-width:0}
+.mark-row+.mark-row{border-top:1px solid #eef0f6}
 .mark-row button{background:transparent}
-.mark-target{flex:1;min-width:0;gap:14px;text-align:left;justify-content:flex-start}
-.mark-labels{display:grid;flex:1;min-width:0;gap:4px}
-.mark-when{max-width:44%;text-align:right}
+.mark-target{flex:1;min-width:0;gap:14px;text-align:left;justify-content:flex-start;padding:8px 12px;min-height:50px}
+.mark-labels{display:grid;flex:1;min-width:0;gap:1px}
+.mark-labels strong{font-size:.89rem;font-weight:600}
+.mark-kind{color:color-mix(in srgb,var(--mark) 70%,var(--ink));background:color-mix(in srgb,var(--mark) 9%,white)}
+.mark-when{min-width:4em;text-align:right;font-size:.84rem}
+.mark-row>button:last-child{color:var(--muted);width:38px;min-height:38px;padding:0}
+.mark-row>button:last-child:hover{color:var(--deep);background:white}
+.mark-row svg{width:16px;height:16px}
 #mark-box,#mark-source{max-width:min(420px,94vw)}
 #mark-detail,#mark-source p{font-size:.87rem;color:var(--muted);overflow-wrap:anywhere}
 #mark-name,#mark-original{width:100%;min-width:0;margin-top:8px;padding:10px;border:1px solid var(--line);border-left:5px solid var(--mark);border-radius:8px}
@@ -55,7 +75,12 @@
   #reader .tools button,#reader .tools .tempo{width:28px}
   #reader .deck #track{padding-inline:3px}
   #pick-loop,#mark-add{padding-inline:6px}
-  .mark-row{padding:6px 0}
+  .mark-song-head{padding:11px 9px;gap:7px}
+  .mark-song-head strong{font-size:.9rem}
+  .mark-song-head small{display:none}
+  .mark-row{padding:3px 3px 3px 12px;gap:1px}
+  .mark-kind{font-size:.7rem;padding:2px 5px}
+  .mark-when{min-width:3.2em;font-size:.78rem}
   .mark-target{gap:8px;padding:5px}
   #mark-add{margin-left:auto}
 }

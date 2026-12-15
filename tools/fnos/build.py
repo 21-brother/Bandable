@@ -84,7 +84,7 @@ DEPS = {
 DEP_FILES = ['node_modules/'+pkg+'/'+name for pkg,files in DEPS.items() for name in files]
 def payload(repo,d,arch,cache):
     a=d/'app'
-    for name in ['api.mjs','fnos-data.mjs','tools/check-storage.mjs','sidecar.mjs','rooms.mjs','hub.mjs','teams.mjs','moderation.mjs','media.mjs','captcha.mjs','catalog.mjs','catalog-bulk.mjs','markers.mjs','editions.mjs','plectrums.mjs','bulletins.mjs','safety.mjs','submissions.mjs','search.mjs','accounts.mjs','works.mjs','musicbrainz.mjs','grade.mjs','gtp.mjs','rating.mjs','rating-worker.mjs','regrade.mjs']:
+    for name in ['api.mjs','fnos-data.mjs','tools/check-storage.mjs','sidecar.mjs','rooms.mjs','hub.mjs','teams.mjs','moderation.mjs','media.mjs','captcha.mjs','catalog.mjs','catalog-bulk.mjs','markers.mjs','editions.mjs','plectrums.mjs','bulletins.mjs','safety.mjs','submissions.mjs','search.mjs','search-text.mjs','accounts.mjs','works.mjs','work-title.mjs','artist-aliases.mjs','artist-scan.mjs','musicbrainz.mjs','grade.mjs','gtp.mjs','rating.mjs','rating-worker.mjs','regrade.mjs']:
         (a/name).parent.mkdir(exist_ok=True,parents=True)
         shutil.copyfile(repo/name,a/name)
     for rel in DEP_FILES:
@@ -163,7 +163,7 @@ def verify(out,arch):
         assert json.load(f.extractfile('ui/config'))['.url']['riffroom.Application']['port']=='18377'
         assert not any(n.startswith('web/') for n in f.getnames())
         assert {m.name for m in f.getmembers() if m.isfile() and m.name.startswith('node_modules/')}==set(DEP_FILES)
-        for name in ('probe.cjs','api.mjs','fnos-data.mjs','tools/check-storage.mjs','sidecar.mjs','rooms.mjs','hub.mjs','teams.mjs','moderation.mjs','media.mjs','captcha.mjs','catalog.mjs','catalog-bulk.mjs','markers.mjs','editions.mjs','plectrums.mjs','bulletins.mjs','safety.mjs','submissions.mjs','search.mjs','accounts.mjs','works.mjs','musicbrainz.mjs','grade.mjs','gtp.mjs','rating.mjs','rating-worker.mjs','regrade.mjs','bin/LICENSE'):
+        for name in ('probe.cjs','api.mjs','fnos-data.mjs','tools/check-storage.mjs','sidecar.mjs','rooms.mjs','hub.mjs','teams.mjs','moderation.mjs','media.mjs','captcha.mjs','catalog.mjs','catalog-bulk.mjs','markers.mjs','editions.mjs','plectrums.mjs','bulletins.mjs','safety.mjs','submissions.mjs','search.mjs','search-text.mjs','accounts.mjs','works.mjs','work-title.mjs','artist-aliases.mjs','artist-scan.mjs','musicbrainz.mjs','grade.mjs','gtp.mjs','rating.mjs','rating-worker.mjs','regrade.mjs','bin/LICENSE'):
             assert f.getmember(name).size>0
 if __name__=='__main__':
     parser=argparse.ArgumentParser()

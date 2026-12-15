@@ -21,7 +21,7 @@ export function notifications({home,open,request,refresh,enterBand,run}){
   const status=el('news-status'),read=el('news-read'),filters=box.querySelectorAll('[data-filter]');
   let account='',items=[],filter='all',epoch=0,pending=false,timer,dirty=false;
   let through=0,systemThrough=0,checked=false;
-  const popup=el('release-note'),version=document.querySelector('meta[name="riffroom-version"]').content;
+  const popup=el('release-note'),version=document.querySelector('meta[name="bandable-version"]').content;
   const startup=el('startup-note');
   let opened=false;
   // Only the first successful home response counts as a new page visit.
