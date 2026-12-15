@@ -7,6 +7,14 @@
   <title>乐队有谱 · Bandable</title>
   <meta name="description" content="乐队有谱（Bandable）支持在线找谱、本地读谱、分轨练习和远程合奏。和队友共享乐谱、标注与排练录音。">
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='11' fill='%234357dc'/%3E%3Cpath d='M7 15v6m5.5-10v14M18 8v20m5.5-16v12M29 15v6' stroke='white' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <script>
+    // Start API discovery alongside styles and scripts. Only the address is fetched here.
+    {
+      const lan=['/lan','/lan/','/lan.html'].includes(location.pathname);
+      const path=lan?'/api/config?backend=lan':'/api/config';
+      window.bandableConfig=fetch(path,{cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(12000)}).catch(()=>null);
+    }
+  </script>
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/sections.css">
   <link rel="stylesheet" href="/layout.css">
@@ -26,7 +34,6 @@
   <link rel="stylesheet" href="/reader-deck.css">
   <script type="module" src="/reader-rails.js"></script>
   <script defer src="/icons/dist/umd/lucide.min.js"></script>
-  <script defer src="/alpha/dist/alphaTab.min.js"></script>
   <script type="module" src="/app.js"></script>
 </head>
 <body>

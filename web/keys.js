@@ -1,4 +1,4 @@
-import {shiftedKey} from './chords.js';
+import {shiftedKey} from './chord-display.js';
 import {melodyAnalysis} from './melody.js';
 
 // Index by signed fifths, keeping enharmonic spellings from the written score.

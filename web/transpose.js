@@ -1,4 +1,4 @@
-import {parseLabel,shiftedKey,shiftedLabel} from './chords.js';
+import {parseLabel,shiftedKey,shiftedLabel} from './chord-display.js';
 
 function setPitch(note,pitch) {
   note.octave=Math.floor(pitch/12);

@@ -16,13 +16,12 @@ import {createCollections} from './collections.js';
 import { defaults, generateTab } from './fingering.js';
 import {difficultyBadge,rateScore} from './difficulty.js';
 import { arrange, grades, role } from './arrangement.js';
-import { chordMap, paintChords, showLegend } from './chords.js';
+import { paintChords, showLegend } from './chord-display.js';
 import { annotationMap, hideNativeLabels, progression } from './annotations.js';
 import { instrument,validSetup } from './instrument.js';
 import { transposeScore } from './transpose.js';
 import { keyName, prepareKeys, refineKeys, playingPosition } from './keys.js';
 import { keyFeatures } from './key-features.js';
-import { mountSections } from './section-strip.js';
 import { melodyAnalysis } from './melody.js';
 import { createRehearsal } from './room.js';
 
@@ -1321,7 +1320,7 @@ function analyseKeys(score) {
     // Always encode the original score, even if enabled mid-practice.
     const features=keyFeatures(score ?? parseScore(owner.bytes),owner.keys);
     if (!features) { cancel(); return renderKeys(); }
-    worker=new Worker(new URL('./key-worker.js',import.meta.url),{type:'module'});
+    worker=new Worker(new URL('/key-worker.js',location.href),{type:'module'});
     worker.onmessage=e=>finish(e.data.predictions);
     worker.onerror=worker.onmessageerror=()=>finish();
     timer=setTimeout(()=>finish(),Math.max(20000,features.chroma.length*4));
@@ -1566,7 +1565,7 @@ for (const id of ['loop-from','loop-to']) el(id).onchange=()=>{
   if (el('loop').checked) applyLoop();
 };
 function analyseOriginal(score){
-  const chords=chordMap(score);
+  const chords=scoreEngine.chordMap(score);
   const melody=melodyAnalysis(score,chords);
   return {chords,melody,analysis:prepareKeys(score,chords,melody)};
 }
@@ -1578,7 +1577,7 @@ function loadAnalysis(score,review){
   band.chords=result.chords;
   band.analysis=result.analysis;
   const structureId='sections:'+JSON.stringify(band.context.ref??band.context.scope)+':'+band.context.sha256;
-  band.structure=mountSections(score,band.chords,{
+  band.structure=scoreEngine.mountSections(score,band.chords,{
     fixed:result.structure,melody:result.melody,
     stored:review?null:readPref(structureId,null),
     seek:seekSection,loop:sectionLoop
@@ -1596,7 +1595,31 @@ function loadAnalysis(score,review){
     renderKeys();
   }else analyseKeys(score);
 }
+// All non-PDF entry points, including room joins, pass through prepareFile.
+let scoreEngine,alphaReady;
+function loadAlpha(){
+  if(window.alphaTab)return Promise.resolve();
+  return alphaReady??=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src='/alpha/dist/alphaTab.min.js';
+    script.onload=()=>window.alphaTab?resolve():script.onerror();
+    script.onerror=()=>{
+      script.remove();
+      alphaReady=null;
+      reject(new Error('alphaTab unavailable'));
+    };
+    document.head.append(script);
+  });
+}
 async function prepareFile(bytes,file,fromRoom=false){
+  if(!scoreEngine){
+    try{
+      const [engine]=await Promise.all([import('./score-engine.js'),loadAlpha()]);
+      scoreEngine=engine;
+    }catch{
+      throw new EditionError('读谱组件加载失败，请检查网络后重新打开曲谱。');
+    }
+  }
   const score=parseScore(bytes,file.ext);
   const sha256=await fileKey(file.blob,bytes);
   let ref,scope,extra,digest=null,editable=false,guestCopy=false;

@@ -1,7 +1,7 @@
 import {createBrush} from './brush.js';
 import {maxExtra,validateExtra} from './edition.js';
 import {keyName} from './keys.js';
-import {parseLabel} from './chords.js';
+import {parseLabel} from './chord-display.js';
 
 const el=id=>document.getElementById('review-'+id);
 const at=(list,i)=>list.findLast(item=>item.start<=i);

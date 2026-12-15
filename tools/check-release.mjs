@@ -51,6 +51,15 @@ const builtHtml=readBuild('public/index.html').toString();
 assert.match(builtHtml,/<title>乐队有谱 · Bandable<\/title>/);
 assert(!/RiffRoom/i.test(builtHtml));
 assert(builtHtml.includes('name="bandable-version"'));
+const bundles=[...builtHtml.matchAll(/(?:src|href)="\/(static\/[\w.-]+)"/g)].map(m=>m[1]);
+assert(bundles.length>0&&bundles.length<=5);
+assert.equal((builtHtml.match(/rel="stylesheet"/g)||[]).length,1);
+assert(!builtHtml.includes('alphaTab.min.js')&&!builtHtml.includes('score-engine-'));
+for(const name of bundles)assert(readBuild('public/'+name).length>0);
+const main=bundles.find(name=>name.startsWith('static/app-'));
+const engine=readBuild('public/'+main).toString().match(/import\("\.\/(score-engine-[\w-]+\.js)"\)/);
+assert(engine&&readBuild('public/static/'+engine[1]).length>0);
+assert.match(readBuild('public/_headers').toString(),/\/static\/\*\s+Cache-Control: public, max-age=31536000, immutable/);
 if(process.env.CNB_EVENT==='tag_push'){
   assert.equal(JSON.parse(readBuild('public/release.json')).tag,releaseTag(process.env));
   assert(readBuild('public/index.html').includes('name="bandable-version" content="'+releaseTag(process.env).slice(1)+'"'));

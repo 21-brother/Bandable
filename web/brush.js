@@ -1,5 +1,5 @@
 import {keyName} from './keys.js';
-import {parseLabel,positionAt} from './chords.js';
+import {parseLabel,positionAt} from './chord-display.js';
 
 const el=id=>document.getElementById('brush-'+id);
 const at=(keys,i)=>keys.findLast(k=>k.start<=i);

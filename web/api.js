@@ -22,7 +22,9 @@ function offline(message){
   banner.querySelector('span').textContent=message+'。仍可打开本地谱。';
 }
 async function discover(){
-  const r=await fetch(configPath,{cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(12000)});
+  const pending=window.bandableConfig;
+  delete window.bandableConfig;
+  const r=(await pending)??await fetch(configPath,{cache:'no-store',redirect:'error',credentials:'omit',signal:AbortSignal.timeout(12000)});
   if(!r.ok)throw Error('读取连接配置失败');
   if(r.headers.get('X-Riffroom-Preview')==='fnos'&&location.hostname==='127.0.0.1')previewVersion();
   const cfg=await r.json();
