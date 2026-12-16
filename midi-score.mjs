@@ -417,9 +417,9 @@ function drumKit(m,track){
 }
 
 const families=['钢琴','键盘打击乐','风琴','吉他','贝斯','弦乐','合奏','铜管','簧管','木管','合成主音','合成铺底','合成效果','民族乐器','打击乐','音效'];
-function nameOf(part){
+function nameOf(part,sharedTitle){
   const family=part.drums?'鼓组':families[part.program>>3];
-  const name=part.info.name||part.info.instrument;
+  const name=sharedTitle?'':part.info.name||part.info.instrument;
   if(!name||/^(track|channel|音轨)\s*\d*$/i.test(name))return family;
   return name;
 }
@@ -452,12 +452,14 @@ export function midiScore(bytes,alpha){
       score.addMasterBar(master);
     }
   }
+  // A format-0 sequence name belongs to the song, not every MIDI channel.
+  const sharedTitle=parts.length>1&&parts.every(p=>p.info===parts[0].info);
   const names=new Map();
   let channel=0;
   for(const part of parts){
     const track=m&&new m.Track();
     if(track){
-      const name=nameOf(part),count=(names.get(name)||0)+1;
+      const name=nameOf(part,sharedTitle),count=(names.get(name)||0)+1;
       names.set(name,count);
       track.name=name+(count>1?' '+count:'');
       if(channel===9)channel++;
@@ -477,7 +479,7 @@ export function midiScore(bytes,alpha){
       let voice,program=part.program;
       writeStaff(hand,bars,part.tuplets,(measure,at,active,duration,dots,triplet,empty)=>{
         notes+=active.size;
-        checkMidi(++beats<=90000&&notes<=110000&&active.size<=32,tooDense);
+        checkMidi(++beats<=120000&&notes<=110000&&active.size<=32,tooDense);
         if(!staff)return;
         if(at===measure.start){
           const bar=new m.Bar();

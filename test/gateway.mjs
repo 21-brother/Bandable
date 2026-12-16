@@ -3,6 +3,7 @@ const fixture=loadFixture(new URL('../seed/coast.gp',import.meta.url));
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {once} from 'node:events';
+import pkg from '../package.json' with {type:'json'};
 import {createBackend} from '../api.mjs';
 import worker from '../worker/index.mjs';
 
@@ -26,6 +27,8 @@ const hdr={'x-riffroom':'1',origin:site};
 const post=(path,body={},headers={})=>fetch(origin+'/api/v1/'+path,
   {method:'POST',headers:{...hdr,...headers},body:body instanceof Uint8Array?body:JSON.stringify(body)});
 try{
+  assert.equal((await (await fetch(origin+'/healthz')).json()).release,pkg.version);
+  assert((await (await fetch(origin+'/')).text()).includes(pkg.version));
   const discover=(path,method='GET',config=env)=>worker.fetch(new Request(site+path,{method}),config);
   const discovery=await discover('/api/config');
   assert.deepEqual(await discovery.json(),{apiBase:env.BACKEND_ORIGIN+'/api/v1',mode:'direct',apiVersion:1});

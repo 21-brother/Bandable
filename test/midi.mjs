@@ -175,6 +175,75 @@ const clipped=[[0,192,25]];
 for(let i=0;i<5;i++)note(clipped,0,48,i*120,60);
 assert(allNotes(loadOriginal(smf([clipped]),a))[2].isStaccato);
 
+// Compatibility fixes must be shared by local notation and upload validation.
+{
+  const meta=(kind,hex)=>{
+    const bytes=Buffer.from(hex,'hex');
+    return [0,255,kind,bytes.length,...bytes];
+  };
+  const title=meta(3,'93568bf382cc89d482cc9373');
+  const name=meta(3,'834d835e815b');
+  const mark=meta(6,'83548372');
+  const lead=[name,[0,192,25]];
+  note(lead,0,64,0);
+  const japanese=smf([[title,mark],lead]);
+  const saved=Buffer.from(japanese);
+  validateScore(japanese,'mid');
+  const s=loadOriginal(japanese,a);
+  assert.equal(s.title,'天空の花の都');
+  assert.equal(s.tracks[0].name,'ギター');
+  assert.equal(s.masterBars[0].section.text,'サビ');
+  assert.deepEqual(japanese,saved);
+  for(const [hex,text] of [['938c95fb8d6796828bbd','東方紅魔郷'],['8ee590f997a5','主旋律'],
+    ['b8d6c7d9','钢琴'],['b6abb7bd','东方'],['d6f7d0fdc2c9','主旋律'],['d6d0cec4b2e2cad4','中文测试'],
+    ['56696f6ced6e','Violín'],[Buffer.from('初音ミク / 练习').toString('hex'),'初音ミク / 练习']]){
+    const input=smf([[meta(3,hex)],[meta(4,hex),[0,144,60,83],[480,128,60,0]]]);
+    const decoded=readMidi(input);
+    assert.equal(decoded.title,text);
+    assert.equal(decoded.parts[0].info.instrument,text);
+  }
+  // For a multi-channel SMF0, choose the sequence title only once.
+  const mono=smf([[title,[0,193,33],[0,144,64,80],[0,145,43,90],[480,128,64,0],[480,129,43,0]]]);
+  const split=loadOriginal(mono,a);
+  assert.equal(split.title,'天空の花の都');
+  assert.deepEqual(split.tracks.map(t=>t.name),['钢琴','贝斯']);
+  const fragment=Array.from({length:10},(_,i)=>[144,60+i,64,0]).flat();
+  for(const suffix of [[10],[13,10],fragment]){
+    const file=Buffer.concat([mono,Buffer.from(suffix)]);
+    validateScore(file,'mid');
+    assert.deepEqual(readMidi(file),readMidi(mono));
+  }
+  const controller=smf([[[0,255,89,2,2,0],[0,255,89,0],[0,192,25],[0,192,255],
+    [0,176,10,173],[0,176,202,85],[0,144,64,83],[240,255,6,1,65],[240,64,0]]]);
+  const repaired=readMidi(controller);
+  assert.deepEqual(repaired.keys.get(0),[2,0]);
+  assert.equal(repaired.parts[0].program,25);
+  assert.deepEqual(repaired.parts[0].notes.map(n=>[n.pitch,n.velocity,n.end]),[[64,83,240]]);
+  validateScore(controller,'midi');
+  for(const bad of [
+    Buffer.concat([mono,Buffer.from('unrelated trailer')]),Buffer.concat([mono,mono]),
+    Buffer.concat([japanese,Buffer.from(fragment)]),Buffer.concat([mono,Buffer.from(fragment),Buffer.alloc(512*1024)]),
+    smf([[[0,144,60,80],[10,240,1,247],[20,60,0]]]),
+    smf([[[0,144,60,80]],[[0,255,6,1,65],[10,60,0]]]),
+    smf([[[0,144,60,160]]]),smf([[[0,144,144,60]]]),
+    smf([[[0,255,89,1,1],[0,144,60,80]]])
+  ])assert.throws(()=>validateScore(bad,'mid'),{status:400});
+}
+
+// Many short notes can still fit the notation budget. Validate in memory
+// without a large binary fixture or constructing a rendering model.
+{
+  const line=[];
+  for(let i=0;i<50001;i++)note(line,0,60+i%8,i*120,60);
+  const large=smf([line]);
+  assert.equal(readMidi(large).parts[0].notes.length,50001);
+  validateScore(large,'mid');
+  // More than 32 simultaneous notes still exceed the notation density limit.
+  const cluster=[[0,192,40]];
+  for(let i=0;i<33;i++)note(cluster,0,40+i,0);
+  assert.throws(()=>validateScore(smf([cluster]),'mid'),{status:400,message:/过于密集/});
+}
+
 const sequence=[[0,255,88,4,3,2,24,8],[1440,255,88,4,6,3,24,8],[1440,255,89,2,254,1]];
 for(let i=0;i<3;i++)note(sequence,0,60+i,160*i,150);
 note(sequence,0,65,480,1440);

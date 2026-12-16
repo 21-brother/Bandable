@@ -7,16 +7,69 @@ export function isMidi(bytes){
 export function checkMidi(ok,reason='MIDI 文件不完整或事件格式有误。'){
   if(!ok)throw new MidiError(reason);
 }
+// SMF text has no mandatory charset. Keep valid UTF-8, then compare the
+// actual bytes, not the filename or the user's system language.
 const utf=new TextDecoder('utf-8',{fatal:true});
+const sjis=new TextDecoder('shift_jis',{fatal:true});
+const gb=new TextDecoder('gb18030');
+const latin=new TextDecoder('windows-1252');
+const kana=/[\u3041-\u3096\u30a1-\u30fa]/u;
+function legacyText(bytes){
+  // An isolated accent inside a Latin word can consume the following ASCII
+  // letter as part of a double-byte code (e.g. "Violín").
+  const letter=c=>c>=65&&c<=90||c>=97&&c<=122;
+  if(bytes.some((b,i)=>b>=192&&letter(bytes[i-1])&&letter(bytes[i+1]))&&
+     bytes.filter(b=>b>=128).length===1)return latin.decode(bytes);
+  const chinese=gb.decode(bytes);
+  let japanese;
+  try{japanese=sjis.decode(bytes);}catch{return chinese;}
+  if(chinese.includes('\ufffd'))return japanese;
+  if(kana.test(chinese))return chinese;
+  if(kana.test(japanese))return japanese;
+  // Common GB Chinese byte pairs often decode as half-width katakana.
+  // For kanji-only labels prefer Shift JIS only with strong lead-byte evidence.
+  let leads=0,other=0;
+  for(let i=0;i<bytes.length;i++){
+    const b=bytes[i];
+    if(b<128)continue;
+    if(b>=0xa1&&b<=0xdf){other++;continue;}
+    if(b>=0x81&&b<=0x9f)leads++;else other++;
+    i++;
+  }
+  return leads>other?japanese:chinese;
+}
 function label(data){
   let value;
-  try{value=utf.decode(data);}catch{value=new TextDecoder('gb18030').decode(data);}
+  try{value=utf.decode(data);}catch{value=legacyText(data);}
   return value.replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,80);
+}
+
+// Some legacy type-0 exports retain fragments of an old track after the
+// declared track and its end marker. Never interpret those bytes as music.
+function validTrailer(bytes,pos,type){
+  const size=bytes.length-pos;
+  if(!size)return true;
+  if(size===1)return bytes[pos]===10||bytes[pos]===13;
+  if(size===2)return bytes[pos]===13&&bytes[pos+1]===10;
+  if(type!==0||size>512*1024)return false;
+  // Require repeated note messages followed by zero delta and another
+  // channel status. A few high bytes alone are not evidence of MIDI.
+  if(isMidi(bytes.subarray(pos)))return false;
+  let pairs=0;
+  const end=Math.min(bytes.length,pos+1024);
+  for(let i=pos;i+5<end;i++){
+    if(bytes[i]>=128&&bytes[i]<160&&bytes[i+1]<128&&bytes[i+2]<128&&
+      bytes[i+3]===0&&bytes[i+4]>=128&&bytes[i+4]<240&&bytes[i+5]<128){
+      if(++pairs>=6)return true;
+      i+=3;
+    }
+  }
+  return false;
 }
 export function readMidi(bytes){
   checkMidi(bytes.length<=12*1024*1024,'单份 MIDI 最大 12 MiB。');
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
-  let pos=0,end=bytes.length,events=0,notes=0;
+  let pos=0,end=bytes.length,events=0;
   function take(size){
     const at=pos;pos+=size;checkMidi(pos<=end);return at;
   }
@@ -69,7 +122,9 @@ export function readMidi(bytes){
       checkMidi(tick<=ppq*32768,'MIDI 时长超出可读范围。');
       let status=u8();
       if(status<128){checkMidi(running!==0);status=running;pos--;}
-      running=status<240?status:0;
+      // Some writers continue the preceding channel message across a marker.
+      // SysEx and track boundaries still cancel running status.
+      if(status!==255)running=status<240?status:0;
       if(status===255){
         const kind=u8(),size=variable(),p=take(size);
         if(kind===47){checkMidi(!size&&pos===end);finished=true;break;}
@@ -82,12 +137,13 @@ export function readMidi(bytes){
           checkMidi(size===4&&bytes[p]>=1&&bytes[p]<=32&&bytes[p+1]<=5,'MIDI 拍号无效或暂不支持。');
           meters.set(tick,[bytes[p],2**bytes[p+1]]);
         }else if(kind===89){
+          if(size===0)continue; // No key specified; preserve the last valid key.
           checkMidi(size===2);
           const fifths=view.getInt8(p);
           if(Math.abs(fifths)<=7&&bytes[p+1]<=1)keys.set(tick,[fifths,bytes[p+1]]);
         }else if(kind===3||kind===4||kind===6){
           const name=label(bytes.subarray(p,p+Math.min(size,256)));
-          if(kind===3)info.name=name;
+          if(kind===3)info.name||=name;
           else if(kind===4)info.instrument=name;
           else if(name&&markers.size<4096)markers.set(tick,name);
         }
@@ -96,7 +152,12 @@ export function readMidi(bytes){
       }
       if(status===240||status===247){take(variable());continue;}
       checkMidi(status<240);
-      const op=status>>4,ch=status&15,a=data(),b=op===12||op===13?0:data();
+      const op=status>>4,ch=status&15;
+      // Ignore out-of-range controller/patch values at their fixed width.
+      // Never mask off high bits on notes or guess the next byte boundary.
+      const a=op===11||op===12?u8():data();
+      const b=op===12||op===13?0:op===11?u8():data();
+      if(a>=128||b>=128)continue;
       const key=ch*128+a;
       if(op===12)program[ch]=a;
       if(op===11&&(a===120||a===123)){
@@ -116,7 +177,6 @@ export function readMidi(bytes){
         priorOffs=held.notes.length-held.cursor;
         release(key,true);
       }
-      checkMidi(++notes<=50000,'MIDI 音符超过 5 万个，请精简声部或分段打开。');
       const id=i+'-'+ch;
       if(!parts.has(id)){
         checkMidi(parts.size<32,'MIDI 的有效声部超过 32 轨，请精简后再打开。');
@@ -134,7 +194,9 @@ export function readMidi(bytes){
     }
     end=bytes.length;
   }
-  checkMidi(pos===bytes.length);
-  checkMidi(notes>0,'MIDI 中没有可演奏的音符。');
-  return {ppq,parts:[...parts.values()],tempos,meters,keys,markers,title:count>1?tracks[0].name:''};
+  checkMidi(validTrailer(bytes,pos,type));
+  checkMidi(parts.size>0,'MIDI 中没有可演奏的音符。');
+  const name=tracks[0].name;
+  const title=/^(?:untitled|(?:track|channel|音轨)\s*\d*)$/i.test(name)?'':name;
+  return {ppq,parts:[...parts.values()],tempos,meters,keys,markers,title};
 }

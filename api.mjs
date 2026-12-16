@@ -1,4 +1,5 @@
 // Standalone origin. No static files or frontend dependencies.
+import pkg from './package.json' with {type:'json'};
 import {createServer} from 'node:http';
 import {fileURLToPath} from 'node:url';
 import {createRooms} from './rooms.mjs';
@@ -25,7 +26,7 @@ export function createBackend({env=process.env,local=false,inviteHost='',lan=fal
     res.setHeader('Content-Security-Policy',"default-src 'none'; frame-ancestors 'none'; base-uri 'none'");
     const json=(status,obj)=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(obj));};
     if(!privateIP(req.socket.remoteAddress))return json(403,{error:'仅支持私网接入'});
-    if(req.method==='GET' && req.url==='/healthz')return json(200,{service:'riffroom-api',version:1,release:'0.20.13',ready,platformControls:true});
+    if(req.method==='GET' && req.url==='/healthz')return json(200,{service:'riffroom-api',version:1,release:pkg.version,ready,platformControls:true});
     if(req.method==='GET'&&(req.url===monitorPath||req.url.startsWith(monitorPath+'?'))){
       const opts=new URLSearchParams(req.url.slice(monitorPath.length+1));
       const days=Number(opts.get('days')||1);
@@ -50,7 +51,7 @@ export function createBackend({env=process.env,local=false,inviteHost='',lan=fal
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
       res.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>乐队有谱后端</title>
         <style>body{margin:0;background:#f4f6fc;color:#182242;font:16px/1.7 system-ui,sans-serif}main{background:white;max-width:32rem;margin:10vh auto;padding:clamp(20px,6vw,48px);border-radius:24px;box-shadow:0 6px 32px #23345a0c}h1{font-size:24px;margin:8px 0 24px}b{color:#08765b}small{color:#596581}code{display:block;background:#eef1ff;color:#3544bd;padding:14px;border-radius:10px;user-select:all}a{color:#3544bd}p{font-size:15px}</style>
-        <main><small>乐队有谱　/　RiffRoom API　0.20.13</small><h1>后端服务运行中</h1>
+        <main><small>乐队有谱　/　RiffRoom API　${pkg.version}</small><h1>后端服务运行中</h1>
         <b>●　数据库已连接</b><p>当前连接的内网地址</p><code>${address}</code>
         <p>${ready && origin?'<a href="'+origin+'/">打开乐队有谱网页</a> · 已允许网页直连':'安装已完成。接入网页时，在应用设置中填写允许访问的网页 HTTPS 地址，保存后重启。'}</p>
         <p>${links}<br><small>仅超级管理员 · 用户、曲谱点击、流量和接口性能</small></p>
