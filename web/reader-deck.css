@@ -24,6 +24,28 @@
 #controls #notation button{padding-inline:10px;min-height:29px;color:#475372}
 #controls #notation button[aria-pressed=true]{color:var(--deep)}
 #reader #score-layout{font-size:.81rem;padding-inline:7px;min-height:35px;flex:none}
+#controls #zoom-tools{font-size:.81rem;font-variant-numeric:tabular-nums;background:var(--soft);color:var(--deep);min-width:52px;padding:0 6px}
+#controls #zoom-tools[aria-expanded=true]{background:var(--brand);color:white}
+#zoom-options:not([hidden]),#zoom-options>div,#zoom-options label{display:flex;align-items:center;gap:6px}
+#controls #zoom-options{justify-content:center;flex-wrap:wrap;padding:6px 8px;background:var(--soft);border-radius:9px;font-size:.82rem;gap:6px 15px}
+#controls #zoom-options>div{flex:1;max-width:330px;min-width:120px}
+#controls #score-zoom{min-width:45px;width:100%;flex:1;margin:0;accent-color:var(--brand)}
+#controls #zoom-options :is(button,select){min-height:30px;min-width:30px;width:auto;padding:3px 7px;margin:0;background:white;font-size:inherit;color:var(--deep);border-radius:7px}
+#controls #zoom-options>div button{font-size:1rem}
+#controls #zoom-options button:disabled{opacity:.5}
+@container(max-width:820px){
+ #controls .score-tools #pick-loop[aria-pressed=false] span,
+ #controls .score-tools #pick-loop[aria-pressed=true] svg{display:none}
+ #controls .score-tools #pick-loop[aria-pressed=true]{padding-inline:3px}
+}
+@container(max-width:695px){
+ #controls .reading-bar .score-tools #zoom-tools{margin-right:auto}
+ #controls .reading-bar .score-tools #mark-add{margin-right:0}
+}
+@container(max-width:415px){
+ #controls .reading-bar .score-tools #mark-add span{display:none}
+ #controls #zoom-options{padding:5px;gap:5px}
+}
 #reader .deck .score-tools{gap:4px;flex:none;margin:0}
 #controls .score-tools :is(#pick-loop,#mark-add,#annotation-tools){
   background:transparent;color:#445271;width:auto;min-height:34px;gap:5px;padding:0 8px;font-size:.82rem}

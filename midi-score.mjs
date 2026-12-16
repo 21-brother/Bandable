@@ -424,22 +424,75 @@ function nameOf(part,sharedTitle){
   return name;
 }
 
-// The upload validator runs this same bounded notation walk without building
-// alphaTab objects. The reader, cloud grader and export all get the same bars.
-export function midiScore(bytes,alpha){
+// Validation, grading and rendering share the same quantization, hand split
+// and notation budget. A plan is consumed once, in staff order.
+function prepareMidi(bytes){
   const input=readMidi(bytes),bars=measureMap(input);
   let last=0,beats=0,notes=0;
   const tempos=ordered(input.tempos);
+  // A format-0 sequence name belongs to the song, not every MIDI channel.
+  const sharedTitle=input.parts.length>1&&input.parts.every(p=>p.info===input.parts[0].info);
+  const names=new Map();
   const parts=input.parts.map(part=>{
     const {groups,tuplets}=quantize(part,bars,input.ppq,tempos);
     const hands=splitHands(part,groups);
     for(const hand of hands)for(const n of hand.notes)last=Math.max(last,n.end);
-    return {...part,hands,tuplets};
+    const name=nameOf(part,sharedTitle),count=(names.get(name)||0)+1;
+    names.set(name,count);
+    return {name:name+(count>1?' '+count:''),program:part.program,drums:part.drums,hands,tuplets};
   });
   while(bars.length>1&&bars.at(-1).start>=last)bars.pop();
+  function walk(part,hand,emit){
+    writeStaff(hand,bars,part.tuplets,(measure,at,active,duration,dots,triplet,empty)=>{
+      notes+=active.size;
+      checkMidi(++beats<=120000&&notes<=110000&&active.size<=32,tooDense);
+      emit(measure,at,active,duration,dots,triplet,empty);
+    });
+  }
+  return {title:input.title,bars,parts,walk};
+}
+
+// Only attacks contribute to difficulty. Do not retain a rendering object
+// graph for rests, sustained notes, playback automation or engraving.
+const ticksPerSlot=960/Q;
+export function midiRatingScore(bytes){
+  const {bars,parts,walk}=prepareMidi(bytes);
+  const masterBars=bars.map(({signature:[timeSignatureNumerator,timeSignatureDenominator],changes})=>({
+    timeSignatureNumerator,timeSignatureDenominator,
+    tempoAutomations:changes.map(([ratioPosition,value])=>({ratioPosition,value})),
+    calculateDuration(){return 3840*this.timeSignatureNumerator/this.timeSignatureDenominator;}
+  }));
+  const tracks=parts.map(part=>{
+    const staves=part.hands.map(hand=>{
+      const staff={bars:[]};
+      let beats;
+      walk(part,hand,(bar,at,active,duration,dots,triplet)=>{
+        if(at===bar.start){
+          beats=[];
+          staff.bars.push({voices:[{beats}]});
+        }
+        let notes;
+        for(const n of active.values()){
+          if(n.start!==at)continue;
+          if(!notes){
+            notes=[];
+            beats.push({playbackStart:(at-bar.start)*ticksPerSlot,hasTuplet:triplet,notes});
+          }
+          notes.push({realValue:n.pitch,isDead:!!n.dead,isPalmMute:!!n.palm,isStaccato:!!n.staccato});
+        }
+      });
+      return staff;
+    });
+    return {name:part.name,isPercussion:part.drums,playbackInfo:{program:part.program},staves};
+  });
+  return {tempo:masterBars[0]?.tempoAutomations[0]?.value??120,masterBars,tracks};
+}
+
+export function midiScore(bytes,alpha){
+  const {title,bars,parts,walk}=prepareMidi(bytes);
   const m=alpha?.model,score=m&&new m.Score();
   if(score){
-    score.title=input.title;
+    score.title=title;
     for(const bar of bars){
       const master=new m.MasterBar();
       [master.timeSignatureNumerator,master.timeSignatureDenominator]=bar.signature;
@@ -452,16 +505,11 @@ export function midiScore(bytes,alpha){
       score.addMasterBar(master);
     }
   }
-  // A format-0 sequence name belongs to the song, not every MIDI channel.
-  const sharedTitle=parts.length>1&&parts.every(p=>p.info===parts[0].info);
-  const names=new Map();
   let channel=0;
   for(const part of parts){
     const track=m&&new m.Track();
     if(track){
-      const name=nameOf(part,sharedTitle),count=(names.get(name)||0)+1;
-      names.set(name,count);
-      track.name=name+(count>1?' '+count:'');
+      track.name=part.name;
       if(channel===9)channel++;
       const id=part.drums?9:channel++;
       Object.assign(track.playbackInfo,{program:part.program,primaryChannel:id,secondaryChannel:id});
@@ -477,9 +525,7 @@ export function midiScore(bytes,alpha){
         if(!part.drums&&part.program>=24&&part.program<40)staff.displayTranspositionPitch=-12;
       }
       let voice,program=part.program;
-      writeStaff(hand,bars,part.tuplets,(measure,at,active,duration,dots,triplet,empty)=>{
-        notes+=active.size;
-        checkMidi(++beats<=120000&&notes<=110000&&active.size<=32,tooDense);
+      walk(part,hand,(measure,at,active,duration,dots,triplet,empty)=>{
         if(!staff)return;
         if(at===measure.start){
           const bar=new m.Bar();

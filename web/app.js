@@ -1171,6 +1171,7 @@ function showTracks(open) {
   if (open && compact.matches) {
     togglePanel('annotation',false);
     togglePanel('practice',false);
+    togglePanel('zoom',false);
   }
 }
 function layoutTracks() {
@@ -1195,6 +1196,7 @@ function focusScore(active) {
   if (active) {
     togglePanel('annotation',false);
     togglePanel('practice',false);
+    togglePanel('zoom',false);
   }
 }
 el('focus').onclick=()=>focusScore(!el('reader').classList.contains('focused'));
@@ -1468,12 +1470,15 @@ for (const button of el('chord-format').children) button.onclick=()=>{
   saveAnnotations();
 };
 function togglePanel(name,open) {
-  if (open && compact.matches) showTracks(false);
+  if (open){
+    if(compact.matches)showTracks(false);
+    for(const other of ['practice','annotation','zoom'])if(other!==name)togglePanel(other,false);
+  }
   el(name+'-options').hidden=!open;
   el(name+'-tools').setAttribute('aria-expanded',open);
 }
+el('zoom-tools').onclick=()=>togglePanel('zoom',el('zoom-options').hidden);
 el('annotation-tools').onclick=()=>{
-  togglePanel('practice',false);
   togglePanel('annotation',el('annotation-options').hidden);
 };
 syncAnnotationTools();
@@ -1505,7 +1510,6 @@ function shiftBy(amount) {
   refreshTools();
 }
 el('practice-tools').onclick=()=>{
-  togglePanel('annotation',false);
   togglePanel('practice',el('practice-options').hidden);
 };
 el('lower').onclick=()=>shiftBy(band.shift-1);
@@ -1790,6 +1794,7 @@ function mountScore(score,bytes,config,review,context) {
   el('loop').removeAttribute('data-exact');
   togglePanel('practice',false);
   togglePanel('annotation',false);
+  togglePanel('zoom',false);
   refreshTools();
   const first=score.masterBars[0];
   const meta=el('song-meta');
@@ -1819,7 +1824,7 @@ function mountScore(score,bytes,config,review,context) {
     player:{enablePlayer:true,soundFont:'/alpha/dist/soundfont/sonivox.sf2',enableCursor:true,enableUserInteraction:true}
   });
   api=instance;
-  band.layout=scoreLayout(api,readPref('layout','vertical'),value=>writePref('layout',value));
+  band.layout=scoreLayout(api,readPref,writePref);
   updateScrollOffset();
   const elements=instance.settings.notation.elements;
   elements.set(alphaTab.NotationElement.EffectChordNames,false);

@@ -331,7 +331,8 @@
           </select>
         </div>
         <div class="tools score-tools">
-          <button id="pick-loop" type="button" aria-pressed="false" title="依次点选起止音符来循环，可跨页"><i data-lucide="scan"></i><span>框选</span></button>
+          <button id="zoom-tools" type="button" title="谱面缩放与密度" aria-label="谱面缩放与密度" aria-expanded="false" aria-controls="zoom-options">100%</button>
+          <button id="pick-loop" type="button" aria-label="框选循环" aria-pressed="false" title="依次点选起止音符来循环，可跨页"><i data-lucide="scan"></i><span>框选</span></button>
           <button id="mark-add" disabled title="记录当前位置，开启循环时同时保存循环范围" aria-label="添加播放标签"><i data-lucide="bookmark-plus"></i><span>标签</span></button>
           <button id="annotation-tools" title="标注" aria-label="标注设置" aria-controls="annotation-options" aria-expanded="false"><i data-lucide="palette"></i>标注<i data-lucide="chevron-down"></i></button>
           <button id="visual-toggle" aria-expanded="false" title="指板 / 钢琴窗" aria-label="指板 / 钢琴窗"><i data-lucide="piano"></i></button>
@@ -346,6 +347,17 @@
         </div>
         <div id="mark-strip" hidden role="group" aria-label="本谱的个人播放标签"></div>
       </div>
+    </div>
+    <div id="zoom-options" hidden>
+      <div role="group" aria-label="谱面缩放">
+        <button type="button" id="zoom-less" aria-label="缩小谱面">−</button>
+        <input type="range" id="score-zoom" min="60" max="160" step="5" value="100" aria-label="缩放百分比">
+        <button type="button" id="zoom-more" aria-label="放大谱面">+</button>
+      </div>
+      <label>密度<select id="score-density" aria-label="谱面密度">
+        <option value="compact">紧凑</option><option value="normal">标准</option><option value="loose">宽松</option>
+      </select></label>
+      <button type="button" id="zoom-reset">还原</button>
     </div>
     <div id="practice-options" hidden>
       <div class="steps" role="group" aria-label="整曲变调">
@@ -899,7 +911,15 @@
   <small id="job-note"></small>
  </div>
  <div id="rating-progress" hidden>
-  <div><progress id="rating-meter" aria-label="曲谱评级进度"></progress><span id="rating-summary" role="status"></span></div>
+  <div>
+   <strong id="rating-state"></strong><progress id="rating-meter" aria-label="曲谱评级进度"></progress>
+   <span id="rating-count"></span><span id="rating-eta"></span>
+   <div id="rating-actions" hidden>
+    <button type="button" id="rating-toggle">暂停</button>
+    <button type="button" id="rating-cancel">取消剩余任务</button>
+   </div>
+  </div>
+  <div id="rating-summary" role="status"></div>
   <small id="rating-hint" hidden>历史评级来源不明，原值已保留。筛选「历史评级」，核对并勾选后可采用建议。</small>
  </div>
  <div id="catalog-notice" role="status" hidden></div>

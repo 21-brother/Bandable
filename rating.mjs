@@ -52,6 +52,7 @@ export function createRater(){
       }
       job.timeout=setTimeout(abort,4500);
       const bytes=Uint8Array.from(job.bytes);
+      job.bytes=null; // The pending job only needs its key and promise after transfer.
       worker.postMessage({bytes,measure:job.measure},[bytes.buffer]);
     }catch{abort();}
   }

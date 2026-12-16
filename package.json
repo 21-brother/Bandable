@@ -1,6 +1,6 @@
 {
   "name": "riffroom",
-  "version": "0.20.14",
+  "version": "0.20.16",
   "private": true,
   "type": "module",
   "scripts": {

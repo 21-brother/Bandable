@@ -49,6 +49,13 @@
 }
 #rating-progress{padding:8px 12px;margin-bottom:8px;border-radius:9px;background:var(--soft);font-size:.8rem;color:var(--deep);font-variant-numeric:tabular-nums}
 #rating-progress>div{display:flex;align-items:center;flex-wrap:wrap;gap:8px 15px}
+#rating-progress{flex:none}
+#rating-actions{display:flex;align-items:center;gap:6px;margin-left:auto}
+#rating-progress #rating-actions button{min-height:30px;font-size:.81rem;padding:4px 10px;background:var(--wash);color:var(--deep)}
+#rating-progress #rating-actions #rating-cancel{color:#a03943;background:#fff1f2}
+#rating-progress #rating-actions button:hover{filter:brightness(.95)}
+#rating-eta,#rating-summary{color:var(--muted)}
+#rating-summary:not(:empty){margin-top:4px}
 #rating-meter{accent-color:var(--brand);height:9px;width:min(170px,40vw)}
 #rating-hint,#entry-rating-hint{color:var(--muted);font-size:.77rem}
 .catalog-ops{flex-wrap:wrap;gap:2px 5px}

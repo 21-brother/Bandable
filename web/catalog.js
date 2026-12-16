@@ -136,20 +136,52 @@ export function catalogAdmin({songs,request,button,open,run,saveFile,updated,pre
     for(const button of rows.querySelectorAll('.rate-one'))button.disabled=!!ratingStatus?.running||!!job?.running||!!scope;
   }
   function stopPoll(){pollId++;clearTimeout(pollTimer);}
+  const toggleRating=el('rating-toggle'),cancelRating=el('rating-cancel');
+  let changingRating=false;
+  function remainingTime(seconds){
+    if(seconds==null)return '正在估算剩余时间…';
+    if(seconds<60)return '预计剩余不到 1 分钟';
+    const minutes=Math.ceil(seconds/60),hours=Math.floor(minutes/60);
+    return '预计剩余 '+(hours?hours+' 小时 ':'')+(minutes%60?minutes%60+' 分钟':'');
+  }
+  async function controlRating(op){
+    const s=ratingStatus,session=epoch;
+    if(changingRating||!s?.running||!s.token)return;
+    if(op==='cancel'&&!confirm('取消当前队列中所有剩余评级？已完成的评级将保留。取消后不能继续本轮任务。'))return;
+    changingRating=toggleRating.disabled=cancelRating.disabled=true;
+    stopPoll();
+    try{
+      const result=await request('catalog-regrade',{account,token:s.token,op,confirmed:op==='cancel'});
+      if(session!==epoch||!box.open)return;
+      showRating(result);
+      if(op==='cancel')await saved('已取消剩余评级，已完成的结果保留。');
+    }catch(e){
+      if(session===epoch&&box.open)await load(offset,e.message+' 请核对最新评级状态。');
+    }finally{
+      changingRating=toggleRating.disabled=cancelRating.disabled=false;
+    }
+  }
+  toggleRating.onclick=run(()=>controlRating(ratingStatus?.paused?'resume':'pause'));
+  cancelRating.onclick=run(()=>controlRating('cancel'));
   function showRating(s){
     stopPoll();
     ratingStatus=s;
     el('rate-all').hidden=ratingFilter.hidden=!s;
     el('rate-all').disabled=!!s?.running;
     ratingActions();
-    progress.hidden=!s?.total;
-    if(!s?.total)return;
-    const {running,done,total,changed,suggested:count,failed,skipped}=s;
+    progress.hidden=!s?.total&&!s?.cancelled;
+    if(progress.hidden)return;
+    const {running,paused,done,total,changed,suggested:count,failed,skipped,cancelled=0}=s;
     const meter=el('rating-meter');
-    meter.max=total;meter.value=done;meter.hidden=!running;
-    el('rating-summary').textContent=[(running?'正在评级 ':'上次评级 ')+done+' / '+total,
-      '更新 '+changed+' 份',count?'历史建议 '+count+' 份':'',failed?'失败 '+failed+' 份，保留原值':'',
-      skipped?'跳过 '+skipped+' 份':''].filter(Boolean).join('　');
+    meter.max=total||1;meter.value=done;meter.hidden=!running;
+    el('rating-state').textContent=paused?'评级已暂停':running?'正在评级':cancelled?'评级已取消':'上次评级';
+    el('rating-count').textContent=number(done)+' / '+number(total+cancelled);
+    el('rating-eta').textContent=running&&s.token?(paused?'剩余 '+number(total-done)+' 份':remainingTime(s.etaSeconds)):'';
+    el('rating-actions').hidden=!running||!s.token;
+    toggleRating.textContent=paused?'继续评级':'暂停评级';
+    el('rating-summary').textContent=['更新 '+number(changed)+' 份',count?'历史建议 '+number(count)+' 份':'',
+      failed?'失败 '+number(failed)+' 份，保留原值':'',skipped?'跳过 '+number(skipped)+' 份':'',
+      cancelled?'已取消 '+number(cancelled)+' 份':''].filter(Boolean).join('　');
     el('rating-hint').hidden=!count||s.unreviewed===false;
     if(!running)return;
     const token=pollId;
@@ -160,18 +192,18 @@ export function catalogAdmin({songs,request,button,open,run,saveFile,updated,pre
         showRating(next);
         if(!next.running){
           if(!selected.size&&!scope)await load(offset);
-          else message('评级完成。请刷新并重新选择需要操作的曲谱。');
+          else message((next.cancelled?'评级已取消。':'评级完成。')+'请刷新并重新选择需要操作的曲谱。');
           if(next.changed)await updated();
         }
       }catch{
         if(token===pollId&&box.open)message('暂时无法获取评级进度，点击刷新重试。');
       }
-    },1200);
+    },paused?5000:1200);
   }
   async function regrade(items,selection=false){
     const session=epoch;
     const targets=items?.filter(eligible).map(({id,revision})=>({id,revision}));
-    if(!items&&!confirm('重新评估回收站以外的全部曲谱？人工锁定、PDF 和回收站将跳过。历史评级只生成建议。'))return;
+    if(!items&&!confirm('将重评整个在线谱库，不受当前筛选条件限制。人工锁定、PDF 和回收站将跳过，历史评级只生成建议。确认开始？'))return;
     if(selection&&(scope||targets.length>100)){
       const n=scope?.eligible??targets.length;
       if(confirm('将 '+number(n)+' 份可评级曲谱加入重评队列？人工锁定、PDF 和回收站曲谱将跳过。'))await launch('rate',targets);

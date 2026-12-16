@@ -145,5 +145,11 @@ export function createCatalogBulk({db,one,all,check,fail,key,query,ratings,batch
     for(const s of sessions.values())clearTimeout(s.timer);
     sessions.clear();
   }
-  return {handle,status,close};
+  // A filter-based regrade feeds the shared queue over several event-loop turns.
+  function stopRatingJobs(){
+    for(const s of sessions.values()){
+      if(s.job?.running&&s.job.mode==='rate')finish(s,'评级已取消，停止加入队列');
+    }
+  }
+  return {handle,status,close,stopRatingJobs};
 }

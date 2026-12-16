@@ -380,7 +380,12 @@ export function createCatalog({access,db,one,all,run,transaction,fail,check,labe
   async function edit(action,me,data,raw,now,grading){
     if(!me?.admin)fail(403,'仅平台管理员可管理曲库');
     if(action==='catalog-rating-status')return ratings.status();
-    if(action==='catalog-regrade')return ratings.start(me,data);
+    if(action==='catalog-regrade'){
+      if(data.op===undefined)return ratings.start(me,data);
+      const result=ratings.control(me,data);
+      if(data.op==='cancel')bulk.stopRatingJobs();
+      return result;
+    }
     if(action==='catalog-accept-ratings')return ratings.applyLegacy(me,data);
     if(action==='catalog-feature')return setPicks(me,data,now);
     if(action==='catalog-aliases')return works.aliases(me,data,now);

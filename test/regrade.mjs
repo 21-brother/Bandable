@@ -107,5 +107,48 @@ try{
   assert.equal((await call('catalog-regrade',all)).total,2);
   assert.equal((await complete()).failed,1);
   assert.equal((await item(m.id)).difficulty,4);
+  // Paused queues survive restarts. Requests from another tab must not
+  // control a later job or a different state of this job.
+  for(let i=15;i<23;i++)await add('Grade '+i,i);
+  const control=(op,s,code=200)=>call('catalog-regrade',{account,token:s.token,op,confirmed:op==='cancel'},code);
+  const run=await call('catalog-regrade',all);
+  await control('invalid',run,400);
+  await call('catalog-regrade',{account,token:run.token,op:'pause'},403,null,true);
+  await call('catalog-regrade',{account,token:run.token,op:'cancel'},400);
+  const paused=await control('pause',run);
+  assert.ok(paused.paused&&paused.running);
+  await control('cancel',run,409);
+  hub.close();hub=null;hub=open();
+  await wait(300);
+  assert.deepEqual(await status(),paused);
+  const resumed=await control('resume',paused);
+  assert.ok(!resumed.paused);
+  let live=await status();
+  for(let i=0;i<500&&live.done<4;i++){await wait(10);live=await status();}
+  assert.ok(live.done>=4&&live.etaSeconds>0);
+  const again=await control('pause',live);
+  await wait(200);
+  assert.deepEqual(await status(),again);
+  const cancelled=await control('cancel',again);
+  assert.equal(cancelled.cancelled,run.total-again.done);
+  assert.equal(cancelled.done,again.done);
+  assert.ok(!cancelled.running&&!cancelled.paused);
+  await control('cancel',again,409);
+  hub.close();hub=null;hub=open();
+  assert.deepEqual(await status(),cancelled);
+  const next=await call('catalog-regrade',all);
+  await control('pause',resumed,409);
+  hub.close();hub=null;
+  sql(db=>db.exec("DROP TABLE rating_control; UPDATE catalog_rating SET attempt='old' WHERE song IN (SELECT song FROM rating_queue)"));
+  hub=open();
+  const migrated=await status();
+  assert.ok(migrated.paused&&migrated.total===next.total);
+  const stopped=await control('cancel',migrated);
+  hub.close();hub=null;hub=open();
+  assert.deepEqual(await status(),stopped);
+  assert.equal((await item(m.id)).difficulty,4);
+  await call('catalog-regrade',selected(await item(h.id)));
+  assert.equal((await complete()).done,1);
+  console.log('Pause, resume, estimate, stale requests, cancellation and upgrade passed');
   console.log('Upgrade, legacy suggestions, consent, auto refresh, locks, queue restart, failures and permissions passed');
 }finally{hub?.close();rmSync(dir,{recursive:true,force:true});}

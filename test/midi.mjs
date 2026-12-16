@@ -4,9 +4,10 @@ import * as a from '@coderline/alphatab';
 import {smf,note,practiceMidi} from './midi-fixture.mjs';
 import {loadOriginal} from '../gtp.mjs';
 import {readMidi} from '../midi.mjs';
-import {applyMidiPerformance} from '../midi-score.mjs';
+import {createRater} from '../rating.mjs';
+import {applyMidiPerformance,midiRatingScore} from '../midi-score.mjs';
 import {validateScore} from '../safety.mjs';
-import {estimateDifficulty} from '../grade.mjs';
+import {difficultyPeak,estimateDifficulty} from '../grade.mjs';
 import {chordMap} from '../web/chords.js';
 import {generateTab} from '../web/fingering.js';
 import {arrange} from '../web/arrangement.js';
@@ -259,6 +260,32 @@ for(const bad of [raw.subarray(0,7),raw.subarray(0,-1),smf([[]]),smf([[[0,60,60]
   assert.throws(()=>validateScore(bad,'mid'),{status:400});
 }
 assert.throws(()=>validateScore(raw,'gp'),{status:400});
+// The compact representation must preserve the winning passage, not just
+// the final grade. Include meter/tempo changes, ties, tuplets and techniques.
+for(const data of [raw,...[sequence,early,swing,muted,clipped,kit].map(line=>smf([line]))]){
+  const full=loadOriginal(data,a),compact=midiRatingScore(data);
+  assert.deepEqual(difficultyPeak(compact),difficultyPeak(full));
+  assert.deepEqual(compact.masterBars.map(b=>b.calculateDuration()),full.masterBars.map(b=>b.calculateDuration()));
+}
+
+// Exercise the actual limited worker on a dense multi-part score. Reusing it
+// for lengths and a normal file also catches stale state after large jobs.
+{
+  const dense=smf(Array.from({length:12},(_,ch)=>{
+    const line=[[0,192+ch,40]];
+    for(let i=0;i<8000;i++)note(line,ch,48+i%12,i*120,120);
+    return line;
+  }));
+  const rater=createRater();
+  try{
+    const level=await rater.rate(dense,'mid','dense');
+    assert(level>=1&&level<=5);
+    assert.deepEqual(await rater.durations(dense,'dense'),Array(500).fill(3840));
+    assert.equal(await rater.rate(raw.subarray(0,7),'mid','invalid'),0);
+    assert.equal(await rater.rate(raw,'mid','regular'),estimateDifficulty(loadOriginal(raw,a)));
+  }finally{rater.close();}
+}
+
 const pickers=[...readFileSync(new URL('../web/index.html',import.meta.url),'utf8').matchAll(/accept="([^"]*\.gp3[^"]*)"/g)];
 assert(pickers.length>=5&&pickers.every(m=>m[1].includes('.mid,.midi,')));
 console.log('MIDI: SMF 0/1, notation, performance, TAB, simplification, GP round trip and malformed input passed');
