@@ -6,7 +6,7 @@ import {join,dirname,resolve,isAbsolute,relative,sep,delimiter} from 'node:path'
 import {tmpdir} from 'node:os';
 
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
-const extPattern=/^(gtp|gp[345x]?|mxl|musicxml|xml|pdf|webm|ogg|m4a|bin)$/;
+const extPattern=/^(mid|midi|gtp|gp[345x]?|mxl|musicxml|xml|pdf|webm|ogg|m4a|bin)$/;
 const scores='(sha TEXT PRIMARY KEY,size INTEGER NOT NULL,extension TEXT NOT NULL)';
 const recordings='(band TEXT,song TEXT,track INTEGER,owner TEXT,id TEXT UNIQUE,at REAL,speed REAL,shift INTEGER,sha TEXT NOT NULL,size INTEGER NOT NULL,extension TEXT NOT NULL,PRIMARY KEY(band,song,track))';
 const mediaError=()=>Object.assign(Error('媒体文件不可用，请检查存储目录、权限或磁盘空间'),{status:503});

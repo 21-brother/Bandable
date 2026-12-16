@@ -7,6 +7,7 @@ import {transposeScore} from '../web/transpose.js';
 import {waveHeader,volume,combine,replacePart,startExport,renderTake} from '../web/render-take.js';
 import {playableTakes,recordingExtension,startAt} from '../web/take-utils.js';
 import {generateTab} from '../web/fingering.js';
+import {scoreClock,handShape,phrasePlan,positionCost} from '../web/fret-hand.js';
 assert.deepEqual(parseStrings('Eb2 Ab2 Db3 Gb3 Bb3 Eb4'),[63,58,54,49,44,39]);
 assert.equal(pitchName(60),'C4');
 assert.throws(()=>parseStrings('A B C D'));
@@ -67,6 +68,45 @@ function checkTab(track,max=22){
   }
 }
 const theme=[76,75,76,75,76,71,74,72,69,60,64,69,71];
+// At 960 ticks the tempo changes mid-bar. Subsequent ticks use the new tempo.
+const clock=scoreClock({tempo:120,masterBars:[{start:0,calculateDuration:()=>3840,
+  tempoAutomations:[{ratioPosition:.25,value:60}]}]});
+assert.equal(clock(960),500);
+assert.equal(clock(1440),1000);
+assert.equal(scoreClock()(960),500);
+
+const hand=(frets,held,prior)=>handShape(frets.map((fret,i)=>({
+  fret,start:i===held?-240:0,note:{}
+})),prior,0,false,1,4);
+const grip=hand([1,1,2,3,3,1]);
+assert.equal(grip.fingers[0],1);
+assert.equal(grip.fingers[5],1);
+assert.equal(grip.fingers[1],1);
+assert.equal(hand([2,0,2]).fingers[1],0);
+const split=hand([2,0,2]).fingers;
+assert.notEqual(split[0],split[2]);
+assert.equal(hand([2,3],0,[2,0]).fingers[0],2);
+assert.equal(hand([2,0,2,3,1,3]).fingers,null);
+
+// A later high note influences preparation unless a rest breaks the phrase.
+function preparation(start){
+  const track=pianoStaff([[0,240,64],[start,240,76]]);
+  return phrasePlan(track.notes,[64,59,55,50,45,40],0,22,{tempo:120})[0];
+}
+assert(positionCost(preparation(240),1,1)>positionCost(preparation(240),9,9));
+assert.equal(positionCost(preparation(1920),1,1),0);
+
+// The same sixteenths at high tempo should use a tighter shape.
+function runWidth(tempo){
+  const track=pianoStaff([58,61,63,65,66].map((p,i)=>[i*240,240,p]));
+  track.score={tempo};
+  generateTab(track);
+  checkTab(track);
+  const frets=track.notes.map(n=>n.fret).filter(Boolean);
+  return Math.max(...frets)-Math.min(...frets);
+}
+assert(runWidth(190)<runWidth(60));
+
 const elise=pianoStaff(theme.map((pitch,i)=>[(i+(i>=9?1:0))*240,240,pitch]));
 generateTab(elise);
 checkTab(elise);
@@ -122,6 +162,40 @@ generateTab(chord);
 checkTab(chord);
 assert.equal(origin.string,destination.string);
 assert(!chord.notes.slice(0,3).some(n=>n.string===overlap.string));
+// Repeated power chords should keep one compact, contiguous grip.
+const grips=pianoStaff(Array.from({length:8},(_,i)=>[i*240,240,48,55,60]));
+generateTab(grips);
+checkTab(grips);
+const shape=grips.notes.slice(0,3).map(n=>n.string);
+assert.equal(Math.max(...shape)-Math.min(...shape),2);
+assert(grips.notes.every((n,i)=>n.string===shape[i%3]));
+const line=pianoStaff([36,43,48,43,36,43,48,43].map((pitch,i)=>[i*240,240,pitch]));
+generateTab(line,undefined,true);
+checkTab(line,24);
+assert.equal(line.staves[0].stringTuning.tunings.length,4);
+assert(line.notes.slice(1).every((n,i)=>Math.abs(n.string-line.notes[i].string)<=1));
+// Keep the final fifth in the same box as the rest of this repeating riff.
+assert.deepEqual(line.notes.map(n=>n.fret),[3,5,5,5,3,5,5,5]);
+const bassPattern=pianoStaff([38,38,38,38,43,43,43,43].map((p,i)=>[i*240,240,p]));
+generateTab(bassPattern,undefined,true);
+checkTab(bassPattern,24);
+assert(bassPattern.notes.every(n=>n.fret===5));
+const openE=pianoStaff([[0,240,28],[240,240,33]]);
+generateTab(openE,undefined,true);
+checkTab(openE,24);
+assert.equal(openE.notes[0].fret,0);
+// The same sounding chord must remain playable when the rhythm changes.
+const strums=pianoStaff([[0,480,48,55,60,64],[480,480,45,52,57,60],[960,480,41,48,53,57]]);
+generateTab(strums);
+checkTab(strums);
+for(let i=0;i<strums.notes.length;i+=4){
+  const used=strums.notes.slice(i,i+4).map(n=>n.string);
+  assert.equal(Math.max(...used)-Math.min(...used),3);
+}
+const barre=pianoStaff([[0,960,41,48,53,57,60,65]]);
+generateTab(barre);
+checkTab(barre);
+assert.deepEqual(barre.notes.map(n=>n.fret),[1,3,3,2,1,1]);
 const capped=pianoStaff([[0,240,42],[240,240,60],[480,240,67]]);
 generateTab(capped,{strings:parseStrings('E2 A2 D3 G3 B3 E4'),capo:2,maxFret:9});
 checkTab(capped,9);

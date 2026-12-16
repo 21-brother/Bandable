@@ -170,7 +170,7 @@ export function decode(raw,ext) {
   const settings=new alpha.Settings();
   settings.importer.gp3To5encoding='gb18030';
   const bytes=new Uint8Array(raw);
-  return ext==='gtp'?loadOriginal(bytes,alpha,ext):alpha.importer.ScoreLoader.loadScoreFromBytes(bytes,settings);
+  return ['gtp','mid','midi'].includes(ext)?loadOriginal(bytes,alpha,ext):alpha.importer.ScoreLoader.loadScoreFromBytes(bytes,settings);
 }
 
 export function evaluate(dir,{packs,exclude=''},engines) {

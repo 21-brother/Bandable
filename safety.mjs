@@ -1,4 +1,6 @@
 import {validateGtp,GtpError} from './gtp.mjs';
+import {MidiError} from './midi.mjs';
+import {midiScore} from './midi-score.mjs';
 import {inflateRawSync,crc32} from 'node:zlib';
 
 // A bounded token bucket per purpose and principal. Never use forwarded client
@@ -70,6 +72,9 @@ function archive(bytes,ext){
 }
 export function validateScore(raw,ext){
   requireValid(raw.length>0&&raw.length<=12*1024*1024,'单份曲谱最大 12 MiB');
+  if(ext==='mid'||ext==='midi'){
+    try{return midiScore(raw);}catch(e){requireValid(false,e instanceof MidiError?e.message:'MIDI 校验失败');}
+  }
   if(ext==='gtp'){
     try{return validateGtp(raw);}catch(e){requireValid(false,e instanceof GtpError?e.message:'GTP 校验失败');}
   }

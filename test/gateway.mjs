@@ -161,6 +161,25 @@ try{
   assert.equal(info.inviteHost,'');
   const change={account:adminId,version:1,enabled:false};
   const superAuth={cookie:'riff_session='+token};
+  const monitor=(headers={},query='')=>fetch(origin+'/api/v1/hub/monitor'+query,{headers});
+  assert.equal((await monitor()).status,401);
+  for(const who of [auth,managerAuth]){
+    const denied=await monitor(who);
+    assert.equal(denied.status,403);
+    assert(!(await denied.text()).includes('累计点击'));
+  }
+  assert.equal((await monitor(superAuth,'?days=31')).status,400);
+  assert.equal((await monitor(superAuth,'?hour=-1')).status,400);
+  assert.equal((await (await post('hub/score-open',{id:'train'},auth)).json()).counted,true);
+  assert.equal((await (await post('hub/score-open',{id:'train'},auth)).json()).counted,false);
+  const page=await monitor(superAuth,'?days=7&live=0');
+  assert.equal(page.status,200);
+  assert.equal(page.headers.get('cache-control'),'no-store');
+  assert(!page.headers.has('access-control-allow-origin'));
+  const html=await page.text();
+  for(const part of ['近 7 天新增 1 人','近 7 天点击 1 次','hub/file','hub/upload','hub/score-open','P99','事件循环','常驻内存'])assert(html.includes(part),part);
+  for(const privateValue of ['验收管理员',token,account,'私有谱','127.0.0.1','http-equiv="refresh"','NaN'])assert(!html.includes(privateValue),privateValue);
+  assert((await (await monitor(superAuth)).text()).includes('http-equiv="refresh"'));
   assert.equal((await post('hub/room-policy',{...change,account},auth)).status,403);
   const ticket=async (account,headers)=>{
     const response=await post('hub/room-pass',{account},headers);
@@ -214,6 +233,8 @@ try{
   assert.equal((await visit(retained,'join',{name:'允许访客'})).status,200);
   assert.equal((await action('sync',{revision:0})).status,404);
   assert.equal((await post('rooms/create',{name:'访客'})).status,200);
+  assert.equal((await post('hub/logout',{},superAuth)).status,200);
+  assert.equal((await monitor(superAuth)).status,401);
   const logout=await post('hub/logout',{},auth);
   assert.match(logout.headers.get('set-cookie'),/Max-Age=0/);
   assert.equal((await (await post('hub/home',{},auth)).json()).me,null);

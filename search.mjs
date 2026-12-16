@@ -135,7 +135,7 @@ export function catalogSearch({db,one,all,transaction,check,label,meta,works}){
         else{filters.push("c.ext!='pdf' AND c.id IN (SELECT song FROM catalog_rating WHERE mode=?)");args.push(d.rating);}
       }
       if(d.format){
-        const formats={gp:"(c.ext LIKE 'gp%' OR c.ext='gtp')",xml:"c.ext IN ('musicxml','xml','mxl')",pdf:"c.ext='pdf'"};
+        const formats={gp:"(c.ext LIKE 'gp%' OR c.ext='gtp')",midi:"c.ext IN ('mid','midi')",xml:"c.ext IN ('musicxml','xml','mxl')",pdf:"c.ext='pdf'"};
         check(Object.hasOwn(formats,d.format));filters.push(formats[d.format]);
       }
     }

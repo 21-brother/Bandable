@@ -1,3 +1,6 @@
+import {isMidi} from './midi.mjs';
+import {midiScore} from './midi-score.mjs';
+
 // Legacy Guitar Pro uses a 30-byte Pascal header. Never replace the original
 // bytes: cloud hashes, reviewed editions and downloads refer to those bytes.
 export class GtpError extends Error {}
@@ -32,6 +35,7 @@ export function validateGtp(bytes){
 }
 
 export function loadOriginal(bytes,alpha,ext){
+  if(ext==='mid'||ext==='midi'||(!ext&&isMidi(bytes)))return midiScore(bytes,alpha);
   const header=version(bytes);
   if(old.test(header))return readLegacy(bytes,header,alpha);
   if(ext==='gtp')validateGtp(bytes);

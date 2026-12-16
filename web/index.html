@@ -54,7 +54,7 @@
   <button id="feedback" aria-label="提交反馈" title="提交反馈"><i data-lucide="message-circle-question"></i></button>
   <button id="settings" aria-label="设置" title="设置"><i data-lucide="settings"></i><span>设置</span></button>
   <button class="primary" id="open" title="打开本地谱" aria-label="打开本地谱"><i data-lucide="folder-open"></i>打开本地谱</button></div>
-  <input type="file" id="pick" accept=".gp,.gtp,.gp3,.gp4,.gp5,.gpx,.mxl,.musicxml,.xml,.pdf" hidden>
+  <input type="file" id="pick" accept=".gp,.gtp,.gp3,.gp4,.gp5,.gpx,.mid,.midi,.mxl,.musicxml,.xml,.pdf" hidden>
 </div></header>
 <div id="account-menu" role="group" aria-label="账户菜单" hidden>
   <div class="account-summary"><b aria-hidden="true"></b><div><strong></strong><small></small></div></div>
@@ -225,7 +225,7 @@
         <button id="upload-cloud" class="primary"><i data-lucide="cloud-upload"></i>上传曲谱</button>
       </div>
       <div class="personal-help"><span id="personal-tip"></span><button id="restore-lists" hidden>导入旧版歌单</button><button id="clear-recent" hidden>移除全部记录</button></div>
-      <input type="file" id="cloud-pick" hidden multiple accept=".gp,.gtp,.gp3,.gp4,.gp5,.gpx,.mxl,.musicxml,.xml,.pdf">
+      <input type="file" id="cloud-pick" hidden multiple accept=".gp,.gtp,.gp3,.gp4,.gp5,.gpx,.mid,.midi,.mxl,.musicxml,.xml,.pdf">
       <div id="upload-status" role="status" hidden></div>
     </section>
   <section id="hot" hidden>
@@ -266,7 +266,7 @@
       <button id="empty-action" class="primary"></button>
     </div>
   </section>
-  <footer><span>本地打开支持 Guitar Pro（含 .gtp）、MusicXML、MXL 和 PDF</span><button id="credits">关于乐队有谱</button></footer>
+  <footer><span>本地打开支持 Guitar Pro（含 .gtp）、MIDI、MusicXML、MXL 和 PDF</span><button id="credits">关于乐队有谱</button></footer>
   </div>
 </main>
 <main class="wrap" id="reader" hidden>
@@ -758,7 +758,7 @@
   <nav><button id="submit-new">提交新谱</button><button id="submit-history">投稿记录</button></nav>
   <form id="submit-form">
     <strong id="cloud-original" class="wide" hidden></strong>
-    <label class="wide">原始曲谱 · 最大 12 MiB<input type="file" name="file" required accept=".gp,.gtp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl,.pdf"></label>
+    <label class="wide">原始曲谱 · 最大 12 MiB<input type="file" name="file" required accept=".gp,.gtp,.gp3,.gp4,.gp5,.gpx,.mid,.midi,.xml,.musicxml,.mxl,.pdf"></label>
     <label>曲名<input name="title" required maxlength="150"></label>
     <label>原作艺人<input name="author" required maxlength="100"></label>
     <label>主要乐器<select name="instrument"><option>乐队合奏</option><option>木吉他</option><option>电吉他</option><option>钢琴</option><option>贝斯</option><option>鼓</option><option>其他</option></select></label>
@@ -879,7 +879,7 @@
   <input name="source" type="search" aria-label="筛选来源" placeholder="按来源查找" maxlength="100">
   <select name="genre" aria-label="筛选分类"><option value="">全部分类</option></select>
   <select name="difficulty" aria-label="筛选难度"><option value="">全部难度</option></select>
-  <select name="format" aria-label="筛选格式"><option value="">全部格式</option><option value="gp">Guitar Pro</option><option value="xml">MusicXML</option><option value="pdf">PDF</option></select>
+  <select name="format" aria-label="筛选格式"><option value="">全部格式</option><option value="gp">Guitar Pro</option><option value="midi">MIDI</option><option value="xml">MusicXML</option><option value="pdf">PDF</option></select>
   <select name="sort" aria-label="曲谱排序"><option value="">默认排序</option><option value="title">按曲名</option><option value="source">按来源</option><option value="easy">从易到难</option><option value="hard">从难到易</option></select>
   <button>查询</button><button type="button" id="catalog-reset">重置</button>
  </form>
@@ -934,8 +934,8 @@
 </dialog>
 <dialog class="hub" id="import-box" aria-label="批量导入曲谱">
  <div class="pref-head"><h2>批量导入曲谱</h2><button data-close aria-label="关闭">×</button></div>
- <p>可一次选择多个 .riffpack 曲库包和 Guitar Pro、MusicXML、MXL、PDF 原谱。系统自动分批，单份原谱不超过 12 MiB。</p>
- <label>选择文件并上传预览<input id="import-files" type="file" multiple accept=".riffpack,.gp,.gtp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl,.pdf"></label>
+ <p>可一次选择多个 .riffpack 曲库包和 Guitar Pro、MIDI、MusicXML、MXL、PDF 原谱。系统自动分批，单份原谱不超过 12 MiB。</p>
+ <label>选择文件并上传预览<input id="import-files" type="file" multiple accept=".riffpack,.gp,.gtp,.gp3,.gp4,.gp5,.gpx,.mid,.midi,.xml,.musicxml,.mxl,.pdf"></label>
  <p>预览不会入库。默认存为未上架的草稿，单独选择的原谱需在导入后补充作者、来源和分类。</p>
  <div id="import-rows"></div>
  <progress id="import-progress" aria-label="导入批次进度" hidden></progress>
@@ -948,7 +948,7 @@
 <dialog class="hub" id="entry-box" aria-labelledby="entry-heading">
  <div class="pref-head"><h2 id="entry-heading">新增曲谱</h2><button data-close aria-label="关闭">×</button></div>
  <form id="entry-form">
-  <label>原谱文件 · 上限 12 MB<input type="file" name="file" accept=".gp,.gtp,.gp3,.gp4,.gp5,.gpx,.mxl,.xml,.musicxml,.pdf"></label>
+  <label>原谱文件 · 上限 12 MB<input type="file" name="file" accept=".gp,.gtp,.gp3,.gp4,.gp5,.gpx,.mid,.midi,.mxl,.xml,.musicxml,.pdf"></label>
   <p id="entry-scope"></p>
   <label>谱面标题<input name="title" required maxlength="150"></label>
   <label>谱面艺人署名<input name="author" required maxlength="100"></label>
@@ -1061,7 +1061,7 @@
  <div class="pref-head"><h2 id="mark-source-heading">选择对应原谱</h2><button data-close aria-label="关闭">×</button></div>
  <strong id="mark-source-name"></strong>
  <p>请选择添加标签时使用的原谱。文件不会上传。</p>
- <input id="mark-original" aria-label="选择原谱" type="file" accept=".gp,.gtp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl">
+ <input id="mark-original" aria-label="选择原谱" type="file" accept=".gp,.gtp,.gp3,.gp4,.gp5,.gpx,.mid,.midi,.xml,.musicxml,.mxl">
 </dialog>
 <dialog class="hub" id="account-box" aria-labelledby="account-title">
  <div class="pref-head"><h2 id="account-title">乐队有谱账号</h2><button data-close aria-label="关闭"><i data-lucide="x"></i></button></div>

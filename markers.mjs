@@ -1,4 +1,4 @@
-import {validHash} from './sidecar.mjs';
+import {playableFormats,validHash} from './sidecar.mjs';
 
 const maxMarks=10_000;
 
@@ -55,7 +55,7 @@ export function createMarkers({db,one,all,run,check,fail,label,key,library}){
       return {mark:get(uid,old.id)};
     }
     const {sha,ext,tick,bar,ms}=data;
-    check(validHash(sha)&&['gp','gtp','gp3','gp4','gp5','gpx','mxl','xml','musicxml'].includes(ext),'请选择有效的可播放曲谱');
+    check(validHash(sha)&&playableFormats.includes(ext),'请选择有效的可播放曲谱');
     check(Number.isSafeInteger(tick)&&tick>=0&&Number.isSafeInteger(bar)&&bar>0&&Number.isSafeInteger(ms)&&ms>=0,'播放位置无效');
     const loop=range(data.loop);
     if(one('SELECT 1 FROM playback_marks WHERE uid=? AND sha=? AND tick=? AND loop=?',uid,sha,tick,loop))fail(409,'这个位置已有标签，请刷新后编辑');

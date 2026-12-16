@@ -1,5 +1,5 @@
 import {limiter,validateAudio,validateScore} from './safety.mjs';
-import {maxExtra,validateExtra} from './sidecar.mjs';
+import {maxExtra,validateExtra,playableFormats} from './sidecar.mjs';
 import {randomBytes, randomInt,createHmac,createHash} from 'node:crypto';
 
 const limit=12*1024*1024;
@@ -15,6 +15,7 @@ async function read(req,max) {
   let size=0;
   for await(const chunk of req) {
     size+=chunk.length;
+    req.bodyBytes=size;
     if(size>max) fail(413,'请求过大');
     chunks.push(chunk);
   }
@@ -342,7 +343,7 @@ export function createRooms({turn=null,lan=false,inviteHost='',publicOrigin='',c
         if(room.uploading) fail(409,'正在切换曲谱');
         const meta=JSON.parse(decodeURIComponent(req.headers['x-score']??'{}'));
         const title=clean(meta.title,100),ext=clean(meta.ext,10);
-        if(!title||!['gp','gtp','gp3','gp4','gp5','gpx','mxl','xml','musicxml'].includes(ext)) fail(400,'请选择可播放的曲谱');
+        if(!title||!playableFormats.includes(ext)) fail(400,'请选择可播放的曲谱');
         if(!Number.isInteger(meta.trackCount) || meta.trackCount<1 || meta.trackCount>4096) fail(400,'轨道数量无效，请刷新后重试。');
         if(meta.revision!==room.revision) fail(409,'曲谱已更新，请重新选择');
         let bytes;

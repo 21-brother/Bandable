@@ -1,6 +1,7 @@
 // Schema shared by the browser, the library API and ephemeral rooms.
 export const maxExtra=4*1024*1024;
-const types=['gp','gtp','gp3','gp4','gp5','gpx','xml','musicxml','mxl'];
+export const playableFormats=['mid','midi','gp','gtp','gp3','gp4','gp5','gpx','xml','musicxml','mxl'];
+export const scoreFormats=[...playableFormats,'pdf'];
 export class EditionError extends Error{}
 function check(valid){
   if(!valid)throw new EditionError('扩展数据不完整或与原谱不一致。请核对文件和小节。');
@@ -15,7 +16,7 @@ export function validateExtra(extra,hash,bars){
 // Rebuild from known fields only. Never trust annotations supplied by another device.
 export function validateReview(data,bars){
   const n=bars?.length??data?.timeline?.length;
-  check(types.includes(data?.ext) && n>0 && n<=25000 && Array.isArray(data.timeline) && data.timeline.length===n &&
+  check(playableFormats.includes(data?.ext) && n>0 && n<=25000 && Array.isArray(data.timeline) && data.timeline.length===n &&
     Array.isArray(data.density) && data.density.length===n);
   function changes(rows,convert){
     check(Array.isArray(rows) && rows.length<=n && rows[0]?.start===0);

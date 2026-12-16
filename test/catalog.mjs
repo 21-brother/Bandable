@@ -1,5 +1,6 @@
 import {changeFeature} from '../web/featured.js';
 import './catalog-import.mjs';
+import {practiceMidi} from './midi-fixture.mjs';
 import {gtpFixture} from './gtp-fixture.mjs';
 import {toPackage,verifyImport} from '../web/import-library.js';
 import {buildLibrary} from '../tools/build-library.mjs';
@@ -658,5 +659,13 @@ try{
   hub.close();hub=createHub(file,'',{RIFFROOM_ADMIN_IDS:admin});
   assert.equal(await stateOf(automatic.id),'unlisted');
   assert.equal(await stateOf(legacy.id),'draft');
+  const midi=practiceMidi();
+  const midiPack=Buffer.from(await (await toPackage([new File([midi],'BandPractice.MIDI')])).arrayBuffer());
+  const midiImport=await call('A','catalog-import',{preview:false,publish:false},200,midiPack);
+  assert.equal(midiImport.autoRated,1);
+  const midiEntry=(await call('A','catalog-admin',{q:'BandPractice',format:'midi'})).items[0];
+  assert.equal(midiEntry.ext,'midi');
+  assert(midiEntry.difficulty>0);
+  assert.deepEqual(await call('A','file',{id:midiEntry.id}),midi);
   console.log('Catalog permissions, first publication, withdrawal, restoration, migration and restart passed');
 }finally{hub.close();rmSync(dir,{recursive:true,force:true});}

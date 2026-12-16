@@ -57,7 +57,7 @@ async function serve(req,res){
   }
   if(!['GET','HEAD'].includes(req.method))return res.writeHead(405).end();
   const path=['/','/lan','/lan/','/lan.html'].includes(url.pathname)?'/index.html':decodeURIComponent(url.pathname);
-  const [prefix,folder]=['/search-text.mjs','/sidecar.mjs','/grade.mjs','/gtp.mjs'].includes(path) && !assets?['/','.']:dirs.find(([p])=>path.startsWith(p));
+  const [prefix,folder]=['/search-text.mjs','/sidecar.mjs','/grade.mjs','/gtp.mjs','/midi.mjs','/midi-score.mjs'].includes(path) && !assets?['/','.']:dirs.find(([p])=>path.startsWith(p));
   const base=resolve(root,folder),file=resolve(base,path.slice(prefix.length));
   if(!file.startsWith(base+sep)||path.includes('\0'))return res.writeHead(404).end();
   if(!assets&&path==='/index.html'){

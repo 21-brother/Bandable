@@ -1,7 +1,7 @@
 import {catalogFailure} from './network.js';
 import {publicId,shareScore,watchScores,parseLink} from './score-links.js';
 import {localScoreFilter} from '../search-text.mjs';
-import {loadOriginal,GtpError} from '../gtp.mjs';
+import {scoreFormats as formats,playableFormats} from '../sidecar.mjs';
 import {toneChoices,originalTone,separateChannels,applyTones,readTones} from './tones.js';
 import {officialData,validateExtra,fingerprint,localExtra,scoreAnalysis,validateReview,EditionError} from './edition.js';
 import {countPlan,drums} from './timing.js';
@@ -318,7 +318,7 @@ function reviewRows(uploads){
 }
 function matchOriginal(song){
   const input=document.createElement('input');
-  input.type='file';input.accept='.gp,.gtp,.gp3,.gp4,.gp5,.gpx,.xml,.musicxml,.mxl';
+  input.type='file';input.accept=playableFormats.map(ext=>'.'+ext).join(',');
   input.onchange=async()=>{
     const file=input.files[0];
     if(!file)return;
@@ -345,7 +345,6 @@ async function reviewAction(song,remove){
   }catch(e){message(e.message);}
 }
 let session = 0;
-const formats = ['gp','gtp','gp3','gp4','gp5','gpx','mxl','xml','musicxml','pdf'];
 const database = new Promise((resolve,reject) => {
   const request = indexedDB.open('riffroom-library',1);
   request.onupgradeneeded = () => request.result.createObjectStore('scores',{keyPath:'id'});
@@ -623,7 +622,7 @@ function render() {
       actions.append(button('file-json','下载精校文件',()=>reviewAction(song,false)),
         button('book-x','删除个人精校',()=>reviewAction(song,true)));
     }
-    const format = (song.ext.startsWith('gp')||song.ext==='gtp') ? 'Guitar Pro' : song.ext.toUpperCase();
+    const format = (song.ext.startsWith('gp')||song.ext==='gtp') ? 'Guitar Pro' : song.ext==='mid'?'MIDI':song.ext.toUpperCase();
     const instrument=textSpan(song.instrument || '—');
     const kind=({'乐队合奏':'audio-lines','木吉他':'guitar','电吉他':'guitar','钢琴':'piano','文档':'file-text'})[song.instrument];
     if(kind) {
@@ -678,7 +677,7 @@ function render() {
       empty('还没有打开记录','打开曲谱后，可从当前设备继续练习。','打开本地谱',()=>el('open').click());
     }else if(mine&&!recent&&!catalog.length){
       if(cloudTab&&reviewFilter!=='all')empty('此分类暂无内容','切换到全部，查看原谱和已保存的精校。','查看全部',()=>selectPersonal(0));
-      else if(personalTab===0)empty('上传第一份个人云谱','支持 Guitar Pro、MusicXML、MXL 和 PDF，可一次选择多份。','选择文件',()=>el('upload-cloud').click());
+      else if(personalTab===0)empty('上传第一份个人云谱','支持 Guitar Pro、MIDI、MusicXML、MXL 和 PDF，可一次选择多份。','选择文件',()=>el('upload-cloud').click());
       else if(el('favorite-scope').value==='default')empty('默认收藏夹还没有曲谱','收藏时勾选默认收藏夹，曲谱就会出现在这里。','查看全部收藏',()=>selectPersonal(1));
       else empty('还没有收藏','点击在线谱旁的爱心，即可收藏到这里。','浏览在线谱库',online);
     }else if(!mine&&!grouped&&catalogStatus){
@@ -847,9 +846,16 @@ function hasTab(staff) {
     bar.voices.some(voice => voice.beats.some(beat =>
       beat.notes.some(note => note.string > 0 && note.fret >= 0))));
 }
+function midiStrings(track) {
+  const program=track.playbackInfo.program;
+  return band.midi && !track.isPercussion && program>=24 && program<40;
+}
+function assignFrets(track) {
+  return generateTab(track,{...options,...band.setups[track.index]},role(track)==='贝斯');
+}
 function prepareStaves(track) {
   if (!track.staves.some(hasTab)) {
-    if (!track.isPercussion && !band.native.has(track.index)) generatedTabs.set(track, generateTab(track,{...options,...band.setups[track.index]},role(track)==='贝斯'));
+    if (!track.isPercussion && !band.native.has(track.index)) generatedTabs.set(track,assignFrets(track));
     return;
   }
   // alphaTab's profile filters the staff types enabled by the importer.
@@ -891,7 +897,7 @@ function setTrack(track, previousMode) {
   el('both-mode').title = '同时显示五线谱和'+tab;
   const {Default, Score, Tab} = alphaTab.StaveProfile;
   if (!track) setNotation(previousMode===1 ? 1 : Score);
-  else setNotation(!strings ? Default : previousMode || (generated ? Score : Tab));
+  else setNotation(!strings ? Default : previousMode || (midiStrings(track) ? alphaTab.StaveProfile.ScoreTab : generated ? Score : Tab));
 }
 function chooseTrack(index) {
   const track=api.score.tracks[index];
@@ -1768,7 +1774,7 @@ function mountScore(score,bytes,config,review,context) {
   const initial = 2;
   const key = 'levels:'+current.id;
   const stored = config?.levels??readPref(key,[]);
-  band={bytes,context,originalExt:current.ext,key,initial,performers:new Map(),monitor:new Set(),mix:score.tracks.map(()=>''),levels:score.tracks.map((_,i)=>Array.isArray(stored)&&[0,1,2].includes(stored[i]) ? stored[i] : initial)};
+  band={bytes,context,originalExt:current.ext,midi:current.ext==='mid'||current.ext==='midi',key,initial,performers:new Map(),monitor:new Set(),mix:score.tracks.map(()=>''),levels:score.tracks.map((_,i)=>Array.isArray(stored)&&[0,1,2].includes(stored[i]) ? stored[i] : initial)};
   const remembered=config?.setups??readPref('instrument:'+current.id,{});
   band.setups={};
   for(const t of score.tracks)if(!t.isPercussion&&validSetup(remembered?.[t.index]))band.setups[t.index]=remembered[t.index];
@@ -1787,7 +1793,9 @@ function mountScore(score,bytes,config,review,context) {
   refreshTools();
   const first=score.masterBars[0];
   const meta=el('song-meta');
-  meta.textContent=[score.tempo && score.tempo+' BPM',first.timeSignatureNumerator+'/'+first.timeSignatureDenominator,
+  const {midi}=band;
+  meta.title=midi?'已整理节奏和休止符。消音、闷音、断奏、分手与指法为推测结果。下载原谱可保留原始演奏。':'';
+  meta.textContent=[midi&&'MIDI 自动制谱',score.tempo && score.tempo+' BPM',first.timeSignatureNumerator+'/'+first.timeSignatureDenominator,
     score.masterBars.length+' 小节'].filter(Boolean).join('  ·  ');
   // Keep the original GP bytes stable for existing score fingerprints.
   const original=library.find(s=>s.ext==='gp' && s.id===(current.songId??current.id));
@@ -1855,7 +1863,11 @@ function mountScore(score,bytes,config,review,context) {
   el('speed').value=[...el('speed').options].some(o=>o.value===config?.speed)?config.speed:'1';
   el('click').checked=false;
   instance.playerReady.on(()=>{ if(api===instance) el('play').disabled=false; });
-  instance.midiLoad.on(midi=>{if(api===instance)applyTones(midi,band.tones);});
+  instance.midiLoad.on(file=>{
+    if(api!==instance)return;
+    if(band.midi)scoreEngine.applyMidiPerformance(instance.score,file,alphaTab.midi.MidiEventType,band.levels);
+    applyTones(file,band.tones);
+  });
   instance.midiLoaded.on(position=>{
     if (api!==instance) return;
     applyMix(band.mix.keys());
@@ -1902,7 +1914,7 @@ function mountScore(score,bytes,config,review,context) {
   renderArrangement(score);
 }
 function parseScore(bytes,ext) {
-  const score=loadOriginal(bytes,alphaTab,ext);
+  const score=scoreEngine.loadOriginal(bytes,alphaTab,ext);
   if (!score.tracks.length || !score.masterBars.length) throw new Error('曲谱中没有可播放的声部');
   return score;
 }
@@ -1970,10 +1982,10 @@ async function show(song,fromRoom=false,prepared=null,sourceBytes=null,preview=n
     if (token!==session) return;
     closeReader();
     if(preview){
-      if(err instanceof EditionError||err instanceof GtpError)throw err;
+      if(err instanceof EditionError||scoreEngine?.isImportError(err))throw err;
       throw Error(err.status===404?'曲谱暂不可用，请刷新曲谱管理列表。':'无法打开曲谱，请检查网络或原谱文件。');
     }
-    const reason=err instanceof EditionError||err instanceof GtpError?err.message:
+    const reason=err instanceof EditionError||scoreEngine?.isImportError(err)?err.message:
       song.blob?'曲谱无法解析，请检查文件格式和内容。':'曲谱加载失败，请检查网络或重新选择乐谱。';
     if(versions)return versions(reason);
     message(reason);
@@ -1992,7 +2004,8 @@ let fileSelection=0;
 async function openFile(file,startMark=null) {
   if (!file) return;
   const ext = file.name.split('.').pop().toLowerCase();
-  if (!formats.includes(ext)) return message('支持 Guitar Pro（含 .gtp）、MusicXML、MXL 和 PDF。MuseScore 谱请先导出为 MusicXML。');
+  if (!formats.includes(ext)) return message('支持 Guitar Pro（含 .gtp）、MIDI、MusicXML、MXL 和 PDF。MuseScore 谱请先导出为 MusicXML。');
+  if((ext==='mid'||ext==='midi')&&file.size>12*1048576)return message('单份 MIDI 最大 12 MiB。');
   const selection=++fileSelection,token=session;
   const bytes=new Uint8Array(await file.arrayBuffer());
   const id='local:'+await fileKey(file,bytes);
@@ -2032,7 +2045,7 @@ el('save').onclick=()=>{
   el('download-original').querySelector('small').textContent=current.ext.toUpperCase()+' · 原始文件，不做任何改动';
   el('export-band').hidden=!band;
   el('download-levels').textContent=band?band.levels.map((level,i)=>(api.score?.tracks[i]?.name||'轨道 '+(i+1))+' · '+grades[level]).join(' / '):'';
-  el('download-note').textContent=band?'当前难度以 GP 格式保存所有轨道，包含变调，不含试听音色、混音、录音或精校标注。':'PDF 仅支持下载原谱。';
+  el('download-note').textContent=band?(band.midi?'原谱保留 MIDI 演奏数据。GP 另含吉他、贝斯参考指法。':'')+'当前难度以 GP 格式保存整理后的所有轨道，包含变调，不含试听音色、混音、录音或精校标注。':'PDF 仅支持下载原谱。';
   if(wallet.paid(current))el('download-note').textContent+=' 每次下载需 10 拨片。';
   el('download-box').showModal();
 };
@@ -2051,6 +2064,7 @@ el('export-band').onclick=async()=>{
       message('部分音符没有可导出的弦位，请缩小变调幅度或还原后导出。');
       return;
     }
+    for(const track of score.tracks)if(midiStrings(track))assignFrets(track);
     const bytes=new alphaTab.exporter.Gp7Exporter().export(score);
     const check=alphaTab.importer.ScoreLoader.loadScoreFromBytes(bytes);
     if(check.tracks.length!==score.tracks.length||check.masterBars.length!==score.masterBars.length)throw Error('导出不完整');

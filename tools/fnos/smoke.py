@@ -78,6 +78,10 @@ def run(arch):
                 client('/hub/register',dict(name='reject',password=password),expected=400)
                 auth,cookie=client('/hub/login',dict(name='test',password=password))
                 h={'Cookie':cookie.split(';')[0]}
+                if not legacy:
+                    client('/api/v1/hub/monitor',expected=401)
+                    panel=client('/api/v1/hub/monitor',headers=h)
+                    assert b'hub/login' in panel and b'P99' in panel and b'hub/catalog' in panel
                 if i==1:
                     client('/hub/startup-publish',dict(account='a'*36,title='after migration',body='test',previous=None),h)
                 if i==2:

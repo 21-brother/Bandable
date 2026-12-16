@@ -34,12 +34,13 @@ async function read(req,max) {
   let size=0;
   for await(const chunk of req) {
     size+=chunk.length;
+    req.bodyBytes=size;
     if(size>max) fail(413,'文件或请求过大');
     chunks.push(chunk);
   }
   return Buffer.concat(chunks);
 }
-export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)){
+export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env),monitorFactory){
   if(file!==':memory:') mkdirSync(dirname(file),{recursive:true});
   const db=new DatabaseSync(file);
   db.function('search_key',{deterministic:true},searchKey);
@@ -170,6 +171,8 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
     run('INSERT INTO extra_links SELECT ?,?,?,digest FROM extra_links WHERE scope=? AND song=?',
         'band:'+band,id,sha,'user:'+uid,sha);
   }
+  const monitor=monitorFactory?.({db,one,all,run,transaction});
+  const sessionToken=req=>hash(/(?:^|;\s*)riff_session=([a-f0-9]+)/.exec(req.headers.cookie??'')?.[1]??'');
   const recentOpens=new Map();
   const handler=async (req,res,path)=>{
     res.setHeader('Cache-Control','no-store');
@@ -186,7 +189,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
       const peer=req.socket.remoteAddress||'loopback';
       take('peer:'+peer,600,2400);
       const binary=['upload','submit-score','catalog-create','catalog-import','stem'].includes(action);
-      const token=hash(/(?:^|;\s*)riff_session=([a-f0-9]+)/.exec(req.headers.cookie??'')?.[1]??'');
+      const token=sessionToken(req);
       const session=()=>one('SELECT u.id,p.name FROM users u JOIN sessions s ON s.uid=u.id LEFT JOIN public_users p ON p.id=u.id WHERE s.token=? AND s.until>?',token,Date.now());
       const user=session();
       actor=user?.id||'';
@@ -262,6 +265,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
         if(action==='register'){
           id=key();
           access.register(id,name,data.nickname,salt,digest,data.signupCode,data.inviterUsername);
+          monitor?.event('users');
         } else if(!user || !timingSafeEqual(digest,user.digest)||!one('SELECT 1 FROM users WHERE id=? AND salt=?',user.id,salt)) fail(401,'用户名或密码错误');
         if(mod.banned(id))fail(403,'此账号已被封禁 · '+mod.banned(id).reason);
         actor=id;
@@ -355,6 +359,7 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
         if(recentOpens.size>=10000)recentOpens.delete(recentOpens.keys().next().value);
         recentOpens.set(bucket,now+300000);
         run('UPDATE catalog_detail SET clicks=clicks+1 WHERE song=?',id);
+        monitor?.event('clicks');
         return json({counted:true});
       }
       if(action==='file'){
@@ -626,6 +631,12 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
       }
     }
   };
+  handler.monitor=monitor;
+  handler.monitorAccess=req=>{
+    const row=one('SELECT u.id FROM sessions s JOIN users u ON u.id=s.uid WHERE s.token=? AND s.until>?',sessionToken(req),Date.now());
+    if(!row)return 401;
+    return access.policy(row.id).role==='super'&&!mod.banned(row.id)?200:403;
+  };
   handler.roomsEnabled=()=>!!roomPolicy.enabled;
   handler.redeem=pass=>{
     const issued=roomPasses.get(pass);
@@ -640,6 +651,6 @@ export function createHub(file,publicOrigin='',env={},captcha=createCaptcha(env)
     )&&!mod.banned(user.id)&&mod.admin(user.id):null;
     return {name:user.name,staff};
   };
-  handler.close=()=>{library.close();rater.close();db.close();};
+  handler.close=()=>{monitor?.close();library.close();rater.close();db.close();};
   return handler;
 }

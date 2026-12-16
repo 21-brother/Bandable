@@ -1,3 +1,5 @@
+import {scoreFormats} from '../sidecar.mjs';
+
 // A selection is one user operation. Only the individual HTTP transactions
 // are bounded by the existing fnOS API. Keep serialized batches as Blobs.
 const el=id=>document.getElementById(id);
@@ -21,7 +23,7 @@ async function* entries(files){
       continue;
     }
     const ext=file.name.split('.').pop().toLowerCase();
-    if(!file.size||!['gp','gtp','gp3','gp4','gp5','gpx','mxl','xml','musicxml','pdf'].includes(ext))throw Error('文件为空或格式不支持 · '+file.name);
+    if(!file.size||!scoreFormats.includes(ext))throw Error('文件为空或格式不支持 · '+file.name);
     if(file.size>12*MiB)throw Error('单份原谱超过 12 MiB · '+file.name);
     const bytes=new Uint8Array(await file.arrayBuffer());
     let encoded='';

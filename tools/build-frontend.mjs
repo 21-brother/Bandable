@@ -9,6 +9,8 @@ import {spawnSync} from 'node:child_process';
 import {releaseTag} from './release-tag.mjs';
 const root=fileURLToPath(new URL('..',import.meta.url));
 const ci=process.argv.includes('--ci');
+const fnos=process.argv.includes('--fnos');
+if(fnos&&ci)throw Error('Choose a single deployment target');
 const tag=ci&&process.env.CNB_EVENT==='tag_push'?releaseTag(process.env):null;
 const version=tag?tag.slice(1):JSON.parse(readFileSync(resolve(root,'package.json'))).version;
 const dir=resolve(root,'dist',ci?'deploy':'frontend-'+randomUUID());
@@ -17,14 +19,16 @@ if(ci){
   // Fail on a stale output directory rather than uploading leftover files.
   mkdirSync(dir);
 }
-const out=resolve(dir,'worker/public');
+// The fnOS packager builds in a fresh temporary working directory.
+const out=fnos?resolve('public'):resolve(dir,'worker/public');
+if(fnos)mkdirSync(out);
 const copy=(file,target)=>{
   mkdirSync(dirname(target),{recursive:true});
   cpSync(resolve(root,file),target,{recursive:true});
 };
 copy('search-text.mjs',resolve(out,'search-text.mjs'));
 copy('sidecar.mjs',resolve(out,'sidecar.mjs'));
-copy('gtp.mjs',resolve(out,'gtp.mjs'));
+for(const file of ['gtp.mjs','midi.mjs','midi-score.mjs'])copy(file,resolve(out,file));
 copy('grade.mjs',resolve(out,'grade.mjs'));
 
 for(const entry of readdirSync(resolve(root,'web'),{withFileTypes:true})){
@@ -81,12 +85,21 @@ html=html.replace(cssLinks,'').replace(modules,'').replace('/icons/dist/umd/luci
   .replace('</head>',['<link rel="stylesheet" href="'+stylesheet+'">',...preloads,
     '<script type="module" src="'+url(entry[0])+'"></script>','</head>'].join('\n'))
   .replace(/^\s+$/gm,'');
+if(fnos){
+  html=html.replace('<body>',`<body>
+    <aside id="fnos-preview" hidden style="padding:10px;text-align:center;background:#fff2ce;color:#704915;font-size:14px">飞牛前端已运行 · HTTP 仅供预览。登录、云曲库及麦克风请使用已配置的 HTTPS 网页地址。</aside>
+    <script>document.getElementById('fnos-preview').hidden=location.protocol==='https:';</script>`);
+}
 for(const name of ['index.html','lan.html'])writeFileSync(resolve(out,name),html);
 for(const [module,folder,files] of [
   ['@coderline/alphatab','alpha',['LICENSE','dist/alphaTab.js','dist/alphaTab.min.js','dist/font','dist/soundfont/LICENSE','dist/soundfont/sonivox.sf2']],
   ['lucide','icons',['LICENSE','dist/umd/lucide.min.js']]
 ]){
   for(const file of files)copy('node_modules/'+module+'/'+file,resolve(out,folder,file));
+}
+if(fnos){
+  writeFileSync(resolve(out,'release.json'),JSON.stringify({tag:'v'+version,target:'fnos'}));
+  process.exit(0);
 }
 for(const file of ['worker/index.mjs','worker/wrangler.json','frontend.mjs','worker/setup.mjs','worker/README.md'])copy(file,resolve(dir,file));
 writeFileSync(resolve(dir,'package.json'),JSON.stringify({name:'bandable-frontend',private:true,version,type:'module',
