@@ -8,6 +8,14 @@
 
 自托管时请把 `example.com` 示例地址换成自己的域名，参见 [网页配置](worker/README.md) 和 [飞牛打包](tools/fnos/README.md)。不要提交运行数据、访问令牌或证书。
 
+## 许可证
+
+Bandable 自有源代码采用 [GNU Affero General Public License 第 3 版](LICENSE)，仅适用此版本（SPDX 标识 `AGPL-3.0-only`）。
+
+如果你修改了本程序并通过网络提供交互服务，请按照许可证第 13 条，在显著位置向所有远程使用者提供免费获取该修改版本对应源代码的方式。
+
+第三方组件、字体、音色及模型依各自许可证使用，参见 [AugmentedNet 许可](web/AugmentedNet-LICENSE.txt) 和各依赖的许可文件。上述代码许可不涵盖曲谱、录音及用户上传内容，包括 `seed/` 内的练习谱。
+
 ## MIDI 自动制谱
 
 在「本地打开」选择 `.mid` 或 `.midi`，也可以上传到个人云谱。支持按拍计时的标准 MIDI 文件（SMF 0、1），暂不支持 SMPTE 时间码或独立序列格式 2。
